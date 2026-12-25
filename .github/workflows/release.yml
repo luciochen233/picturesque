@@ -192,12 +192,12 @@ jobs:
         run: |
           dmg=$(ls target/release/bundle/dmg/*.dmg)
           hdiutil attach "$dmg" -nobrowse -mountpoint /tmp/picturesque-dmg
-          cp -R /tmp/picturesque-dmg/Picturesque.app "$RUNNER_TEMP/"
+          cp -R "/tmp/picturesque-dmg/Picturesque Plus.app" "$RUNNER_TEMP/"
           hdiutil detach /tmp/picturesque-dmg
           # The app opens its catalog once dyld loaded every library (a
           # missing or rejected one stops it at launch, #52).
-          "$RUNNER_TEMP/Picturesque.app/Contents/MacOS/picturesque-desktop" &
-          catalog="$HOME/Library/Application Support/io.github.denyszorinets.picturesque/catalog.sqlite"
+          "$RUNNER_TEMP/Picturesque Plus.app/Contents/MacOS/picturesque-desktop" &
+          catalog="$HOME/Library/Application Support/io.github.luciochen233.picturesque-plus/catalog.sqlite"
           for _ in $(seq 1 30); do [ -f "$catalog" ] && break; sleep 2; done
           kill %1 || true
           test -f "$catalog"
@@ -259,13 +259,13 @@ jobs:
           ls target/release/*.dll || true
           installer=$(ls target/release/bundle/nsis/*.exe)
           "$installer" //S
-          dir="$LOCALAPPDATA/Picturesque"
+          dir="$LOCALAPPDATA/Picturesque Plus"
           ls "$dir"
           test -f "$dir/onnxruntime.dll"
           # The app opens its catalog once its libraries loaded (a missing
           # DLL stops it before, behind an error dialog).
           "$dir/picturesque-desktop.exe" &
-          catalog="$APPDATA/io.github.denyszorinets.picturesque/catalog.sqlite"
+          catalog="$APPDATA/io.github.luciochen233.picturesque-plus/catalog.sqlite"
           for _ in $(seq 1 30); do [ -f "$catalog" ] && break; sleep 2; done
           taskkill //F //IM picturesque-desktop.exe || true
           test -f "$catalog"

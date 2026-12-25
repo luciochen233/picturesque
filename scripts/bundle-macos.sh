@@ -2,16 +2,17 @@
 # Makes the macOS dmg from the app bundle built by `npx tauri build
 # --bundles app`: copies Homebrew's libvips, LibRaw and their dependencies
 # into the bundle, signs it ad hoc and packs it into
-# target/release/bundle/dmg/Picturesque_<version>_<arch>.dmg.
+# "target/release/bundle/dmg/<name>_<version>_<arch>.dmg".
 #
 # Needs: brew install vips libraw libheif dylibbundler, and
 # scripts/critic-libs.sh release run first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+name=$(node -p "require('./src-tauri/tauri.conf.json').productName")
 version=$(node -p "require('./src-tauri/tauri.conf.json').version")
 arch=$(uname -m | sed 's/arm64/aarch64/')
-app=target/release/bundle/macos/Picturesque.app
+app="target/release/bundle/macos/$name.app"
 out=target/release/bundle/dmg
 
 [ -d "$app" ] || { echo "missing $app; run npx tauri build --bundles app first" >&2; exit 1; }
@@ -35,6 +36,6 @@ rm -rf "$app/Contents/MacOS/critic"
 cp -R target/release/critic "$app/Contents/MacOS/critic"
 codesign --force --deep --sign - "$app"
 mkdir -p "$out"
-hdiutil create -volname Picturesque -srcfolder "$app" -ov -format UDZO \
-  "$out/Picturesque_${version}_${arch}.dmg"
-echo "built $out/Picturesque_${version}_${arch}.dmg"
+hdiutil create -volname "$name" -srcfolder "$app" -ov -format UDZO \
+  "$out/${name// /-}_${version}_${arch}.dmg"
+echo "built $out/${name// /-}_${version}_${arch}.dmg"

@@ -1,4 +1,13 @@
-# Picturesque
+# Picturesque Plus
+
+> A fork of [Picturesque](https://github.com/denyszorinets/picturesque) by
+> Denys Zorinets, changed since version 0.2.2 (December 2026): series are
+> grouped by shooting rhythm and photo content, shown as separate groups
+> with a likeliness rating, and can be merged and split; comparing pins your
+> pick beside any other photo of the series, with a 5–10 fps flip-through.
+> It installs beside the original and keeps its own library data. Same
+> license, GPL-3.0-or-later. The links and downloads below are the
+> original project's.
 
 Free, open-source photo culling for Linux, Windows and macOS.
 

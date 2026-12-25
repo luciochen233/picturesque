@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Picturesque",
+  "productName": "Picturesque Plus",
   "version": "0.2.2",
-  "identifier": "io.github.denyszorinets.picturesque",
+  "identifier": "io.github.luciochen233.picturesque-plus",
   "build": {
     "devUrl": "http://127.0.0.1:5173",
     "frontendDist": "../ui/dist",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Picturesque",
+        "title": "Picturesque Plus",
         "width": 1280,
         "height": 800,
         "minWidth": 800,
@@ -38,7 +38,7 @@
     "shortDescription": "Cull photos: series, best shots and local AI",
     "longDescription": "Picturesque imports photos into a clean library, groups bursts into series, highlights the best shots with technical analysis and on-device AI, and exports your picks.",
     "license": "GPL-3.0-or-later",
-    "homepage": "https://github.com/denyszorinets/picturesque",
+    "homepage": "https://github.com/luciochen233/picturesque",
     "linux": {
       "deb": {
         "depends": [
