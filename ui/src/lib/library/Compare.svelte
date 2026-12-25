@@ -1,17 +1,30 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { t } from "../i18n";
-  import Icon from "../components/Icon.svelte";
-  import * as api from "../api";
-  import type { PhotoSummary } from "../api";
-  import { CompareState } from "./compare-state.svelte";
-  import { flagForKey } from "./keys";
+  import CompareBar from "./CompareBar.svelte";
+  import CompareFilmstrip from "./CompareFilmstrip.svelte";
   import ComparePane from "./ComparePane.svelte";
+  import { FlipPlayer } from "./compare-flip.svelte";
+  import { FramePool, frameWindow } from "./compare-frames.svelte";
+  import type { Point, Size } from "./compare-geometry";
+  import {
+    compareAction,
+    fieldTakes,
+    type CompareAction,
+  } from "./compare-keys";
+  import { ComparePhotos } from "./compare-photos.svelte";
+  import { CompareState } from "./compare-state.svelte";
+  import { startingAt, warmPreviews } from "./compare-warm";
   import type { Culling } from "./culling.svelte";
+  import { persistentStorageOrNull } from "./filters.svelte";
+  import { photoUrl } from "./pair-view.svelte";
 
   interface Props {
-    /** The photos to compare, in order. */
+    /** The photos to compare, in order: a whole series or a selection. */
     ids: number[];
-    /** The photo to start on. */
+    /** The photo pinned on the left; the first one by default. */
+    pickId?: number;
+    /** The candidate to start on; the first that is not the pick. */
     activeId?: number;
     /** Ranking scores by photo id, when comparing a series. */
     scores?: Record<number, number | null>;
@@ -20,86 +33,220 @@
     onclose: (activeId: number | undefined) => void;
   }
 
-  let { ids, activeId, scores = {}, culling, onclose }: Props = $props();
+  let {
+    ids,
+    pickId,
+    activeId,
+    scores = {},
+    culling,
+    onclose,
+  }: Props = $props();
 
   // The view is recreated for each comparison, so the initial props suffice.
   // svelte-ignore state_referenced_locally
-  const compare = new CompareState(ids, activeId);
-  let photos = $state<Record<number, PhotoSummary>>({});
-  let error = $state<string | null>(null);
+  const compare = new CompareState(ids, pickId, activeId);
+  // svelte-ignore state_referenced_locally
+  const photos = new ComparePhotos(ids);
 
-  const PAN = 0.1;
+  // One stack of images for the pick and one per candidate pane.
+  const pickPool = new FramePool();
+  const pools = [0, 1, 2].map(() => new FramePool(() => player.poke()));
+  const player: FlipPlayer = new FlipPlayer(
+    {
+      next: () => compare.following(usable),
+      ready: (id) => pools[0]!.isReady(id),
+      show: (id) => showCandidate(id),
+    },
+    persistentStorageOrNull(),
+  );
 
-  async function load() {
-    try {
-      const page = await api.queryPhotos({ photo_ids: ids, limit: 1000 });
-      photos = Object.fromEntries(page.photos.map((p) => [p.id, p]));
-    } catch (e) {
-      error = api.ApiError.from(e).message;
-    }
+  /** Whether flipping through should show the photo at all. */
+  function usable(id: number): boolean {
+    return !pools[0]!.isBroken(id) && (!photos.loaded || !!photos.byId[id]);
+  }
+
+  /** While flipping through, the keys stay on the pane they were on. */
+  function showCandidate(id: number) {
+    const onPick = compare.activePane === "pick";
+    compare.select(id);
+    if (onPick && compare.pickId !== undefined) compare.select(compare.pickId);
+  }
+
+  /** Candidates on screen; flipping through always uses one large pane. */
+  const shown = $derived(
+    compare.layout === "duel" || player.playing
+      ? compare.candidateId === undefined
+        ? []
+        : [compare.candidateId]
+      : compare.visible,
+  );
+
+  $effect.pre(() => {
+    const { candidates, pickId, candidateId } = compare;
+    // The candidate is ready below the pick, in case it takes its place.
+    const next = player.playing ? undefined : candidateId;
+    pickPool.want([pickId, next].filter((id) => id !== undefined));
+    pools.forEach((pool, k) =>
+      pool.want(
+        frameWindow(
+          candidates,
+          shown[k] === undefined ? -1 : candidates.indexOf(shown[k]),
+          player.playing,
+        ),
+      ),
+    );
+  });
+
+  let warming: () => void = () => {};
+  $effect(() => {
+    const stop = culling.subscribe((decisions) => photos.apply(decisions));
+    let open = true;
+    untrack(
+      () =>
+        void photos.load().then(() => {
+          player.poke();
+          if (open) warming = warmPreviews(previews());
+        }),
+    );
+    return () => {
+      open = false;
+      warming();
+      stop();
+    };
+  });
+
+  /** Every candidate's preview, those coming up first. */
+  function previews(): string[] {
+    return startingAt(compare.candidates, compare.index)
+      .map((id) => photos.byId[id])
+      .filter((photo) => photo !== undefined)
+      .map((photo) => photoUrl(photo, "preview"));
   }
 
   $effect(() => {
-    void load();
-    return culling.subscribe((decisions) => {
-      const next = { ...photos };
-      for (const d of decisions) {
-        const p = next[d.photo_id];
-        if (p) next[d.photo_id] = { ...p, flag: d.flag, rating: d.rating };
-      }
-      photos = next;
-    });
+    const visibility = () =>
+      document.hidden ? player.pause() : player.resume();
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      player.stop();
+    };
   });
 
-  const active = $derived(
-    compare.activeId === undefined ? undefined : photos[compare.activeId],
-  );
+  // The keyboard belongs to the view while it is open.
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    const before = document.activeElement;
+    root?.focus({ preventScroll: true });
+    return () => {
+      if (before instanceof HTMLElement && before.isConnected)
+        before.focus({ preventScroll: true });
+    };
+  });
 
-  async function chooseBest() {
-    if (!active || active.series_id === null) return;
-    error = null;
-    try {
-      await api.chooseBest(active.id, !active.best_in_series);
-      await load();
-    } catch (e) {
-      error = api.ApiError.from(e).message;
+  const title = $derived.by(() => {
+    const count = t("count.photos", { count: compare.ids.length });
+    if (!photos.loaded) return count;
+    return t(photos.oneSeries ? "compare.series" : "compare.selection", {
+      photos: count,
+    });
+  });
+  const error = $derived(photos.error ?? culling.error);
+
+  function sizes(): Size[] {
+    return [compare.pickId, ...shown]
+      .map((id) => photos.sizeOf(id))
+      .filter((size) => size !== null);
+  }
+  const zoom = (at?: Point) => compare.toggleZoom(at, sizes());
+  const pan = (dx: number, dy: number) => compare.pan(dx, dy, sizes());
+
+  function select(id: number) {
+    player.stop();
+    compare.select(id);
+  }
+
+  function step(delta: 1 | -1) {
+    player.stop();
+    compare.move(delta);
+  }
+
+  function toggleLayout() {
+    player.stop();
+    compare.toggleLayout();
+  }
+
+  function promote(id = compare.candidateId) {
+    if (id === undefined) return;
+    select(id);
+    const change = compare.promote();
+    if (change) void photos.promoted(change.pickId, change.oldPickId);
+  }
+
+  /** The photo a decision is for. Photos flipping by stop first, so what is
+   * decided stays on screen. */
+  function decided() {
+    if (compare.activePane === "candidate") player.stop();
+    const id = compare.activeId;
+    return id === undefined ? undefined : photos.byId[id];
+  }
+
+  function run(action: CompareAction): void {
+    switch (action.type) {
+      case "undo":
+        return void culling.undo();
+      case "redo":
+        return void culling.redo();
+      case "close":
+        return compare.zoomed ? zoom() : close();
+      case "layout":
+        return toggleLayout();
+      case "zoom":
+        return zoom();
+      case "flip":
+        return player.toggle();
+      case "promote":
+        return promote();
+      case "step":
+        return step(action.delta);
+      case "speed":
+        player.rate += action.delta;
+        return;
+      case "pan":
+        return pan(action.dx, action.dy);
+      case "first":
+      case "last":
+        player.stop();
+        return compare.moveTo(
+          action.type === "first" ? 0 : compare.candidates.length - 1,
+        );
+      case "none":
+        return;
     }
+    const photo = decided();
+    if (!photo) return;
+    if (action.type === "flag") void culling.flagPhotos([photo], action.flag);
+    else if (action.type === "rate")
+      void culling.ratePhotos([photo], action.rating);
+    else void photos.toggleBest(photo.id);
+  }
+
+  function close() {
+    onclose(compare.activeId);
   }
 
   function onkeydown(e: KeyboardEvent) {
-    const key = e.key.toLowerCase();
-    const mod = e.ctrlKey || e.metaKey;
-    const flag = flagForKey(e.key, "compare");
-    let action: (() => unknown) | undefined;
-    if (mod && key === "z")
-      action = () => (e.shiftKey ? culling.redo() : culling.undo());
-    else if (mod && key === "y") action = () => culling.redo();
-    else if (mod || e.altKey) return;
-    else if (e.shiftKey && compare.zoomed && e.key.startsWith("Arrow")) {
-      const [dx, dy] = {
-        ArrowLeft: [-PAN, 0],
-        ArrowRight: [PAN, 0],
-        ArrowUp: [0, -PAN],
-        ArrowDown: [0, PAN],
-      }[e.key] ?? [0, 0];
-      action = () => compare.pan(dx!, dy!);
-    } else if (e.key === "ArrowLeft") action = () => compare.move(-1);
-    else if (e.key === "ArrowRight") action = () => compare.move(1);
-    else if (e.key === "Home") action = () => compare.moveTo(0);
-    else if (e.key === "End") action = () => compare.moveTo(ids.length - 1);
-    else if (e.key === "Escape")
-      action = () =>
-        compare.zoomed ? compare.toggleZoom() : onclose(compare.activeId);
-    else if (key === "l") action = () => compare.togglePanes();
-    else if (key === "z") action = () => compare.toggleZoom();
-    else if (key === "b") action = chooseBest;
-    else if (flag && active) action = () => culling.flagPhotos([active], flag);
-    else if (/^[0-5]$/.test(e.key) && active)
-      action = () => culling.ratePhotos([active], Number(e.key));
+    // A dialog above this view (Help) has the keys.
+    const dialogs = document.querySelectorAll("[role=dialog][aria-modal=true]");
+    if (dialogs[dialogs.length - 1] !== root) return;
+    if (fieldTakes(e.target, e.key)) return;
+    const action = compareAction(e, compare.zoomed);
     if (!action) return;
+    // Also keeps Space and Enter from pressing a focused button.
     e.preventDefault();
     e.stopPropagation();
-    void action();
+    run(action);
   }
 </script>
 
@@ -110,60 +257,65 @@
   role="dialog"
   aria-modal="true"
   aria-label={t("compare.label")}
+  tabindex="-1"
+  bind:this={root}
   data-testid="compare"
 >
+  <CompareBar
+    {title}
+    {compare}
+    {player}
+    onhome={close}
+    onlayout={toggleLayout}
+    onzoom={() => zoom()}
+    onflip={() => player.toggle()}
+  />
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div
     class="panes"
-    class:four={compare.panes === 4}
-    data-panes={compare.panes}
+    data-panes={shown.length + 1}
+    data-layout={compare.layout}
+    data-playing={player.playing}
   >
-    {#each compare.visible as index (ids[index])}
-      {@const id = ids[index]!}
+    {#if compare.pickId !== undefined}
       <ComparePane
-        photo={photos[id]}
+        role="pick"
+        id={compare.pickId}
+        {photos}
         {compare}
-        active={index === compare.active}
-        position={index + 1}
+        pool={pickPool}
+        active={compare.activePane === "pick"}
+        score={scores[compare.pickId] ?? null}
+        onactivate={() => compare.select(compare.pickId!)}
+        onpan={pan}
+        onzoom={zoom}
+      />
+    {/if}
+    {#each shown as id, k (k)}
+      <ComparePane
+        role="candidate"
+        {id}
+        {photos}
+        {compare}
+        pool={pools[k]!}
+        active={id === compare.activeId}
+        position={compare.candidates.indexOf(id) + 1}
         score={scores[id] ?? null}
-        onactivate={() => compare.moveTo(index)}
+        playing={player.playing}
+        waiting={player.waiting}
+        onactivate={() => select(id)}
+        onpan={pan}
+        onzoom={zoom}
+        onstep={step}
+        onpromote={() => promote(id)}
       />
     {/each}
   </div>
-  <div class="toolbar">
-    <button
-      onclick={() => compare.move(-1)}
-      disabled={compare.active === 0}
-      aria-label={t("compare.previous")}><Icon name="chevron-left" /></button
-    >
-    <span data-testid="compare-position"
-      >{compare.active + 1} / {ids.length}</span
-    >
-    <button
-      onclick={() => compare.move(1)}
-      disabled={compare.active >= ids.length - 1}
-      aria-label={t("compare.next")}><Icon name="chevron-right" /></button
-    >
-    <button
-      onclick={() => compare.togglePanes()}
-      data-testid="compare-layout"
-      title={t("compare.layoutTitle")}
-      >{t("compare.layout", { count: compare.panes })}</button
-    >
-    <button
-      onclick={() => compare.toggleZoom()}
-      aria-pressed={compare.zoomed}
-      title={t("compare.zoomTitle")}
-      >{compare.zoomed ? t("compare.fit") : t("compare.full")}</button
-    >
-    {#if error ?? culling.error}
-      <span class="error" role="alert">{error ?? culling.error}</span>
-    {/if}
-    <span class="keys">{t("compare.keys")}</span>
-    <button
-      onclick={() => onclose(compare.activeId)}
-      aria-label={t("compare.close")}><Icon name="x-mark" /></button
-    >
-  </div>
+  {#if compare.candidates.length === 0}
+    <p class="alone" data-testid="compare-alone">{t("compare.alone")}</p>
+  {:else}
+    <CompareFilmstrip {photos} {compare} onselect={select} onstep={step} />
+  {/if}
 </div>
 
 <style>
@@ -173,51 +325,49 @@
     z-index: 10;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.45rem;
     padding: 0.5rem;
     background: #0d0d0c;
     color: #ececea;
+    outline: none;
   }
 
   .panes {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
-    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0.45rem;
   }
 
-  .panes.four {
-    grid-template-rows: 1fr 1fr;
+  /* Equal panes without a hole: 2 and 3 in a row, 4 in a square. */
+  .panes[data-panes="2"],
+  .panes[data-panes="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.85rem;
+  .panes[data-panes="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .toolbar button {
-    background: transparent;
-    color: inherit;
-    border-color: #3a3a36;
-    padding: 0.25rem 0.6rem;
-  }
-
-  .toolbar button[aria-pressed="true"] {
-    background: #3a3a36;
-  }
-
-  .keys {
-    flex: 1;
-    text-align: right;
-    color: #9a9a94;
-    font-size: 0.78rem;
+  .panes[data-panes="4"] {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 
   .error {
-    color: var(--danger);
+    margin: 0;
+    padding: 0.4rem 0.8rem;
+    border-radius: 6px;
+    background: #4a1d18;
+    color: #ffd9d3;
+    font-size: 0.85rem;
+  }
+
+  .alone {
+    margin: 0;
+    padding: 0.6rem;
+    text-align: center;
+    color: #9a9a94;
   }
 </style>

@@ -202,6 +202,13 @@ impl PhotoCatalog for SqliteCatalog {
         self.photo_facets(filter)
     }
 
+    fn groups(
+        &self,
+        query: &picturesque_app::library::PhotoQuery,
+    ) -> Result<Vec<picturesque_app::library::PhotoGroup>, CatalogError> {
+        self.photo_groups(query)
+    }
+
     fn gear_usage(&self) -> Result<picturesque_app::stats::GearUsage, CatalogError> {
         self.load_gear_usage()
     }
@@ -476,6 +483,14 @@ impl PhotoCatalog for SqliteCatalog {
         edit: Option<SeriesEdit>,
     ) -> Result<(), CatalogError> {
         self.save_series_edit(id, level, edit)
+    }
+
+    fn series_assignments(&self) -> Result<Vec<(PhotoId, i64)>, CatalogError> {
+        self.load_series_assignments()
+    }
+
+    fn assign_series(&self, changes: &[(PhotoId, Option<i64>)]) -> Result<(), CatalogError> {
+        self.save_series_assignments(changes)
     }
 
     fn replace_series(&self, series: &[StoredSeries]) -> Result<(), CatalogError> {

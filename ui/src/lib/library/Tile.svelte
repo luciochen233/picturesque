@@ -1,12 +1,16 @@
 <script lang="ts">
-  import { t, type MessageKey } from "../i18n";
+  import { t } from "../i18n";
   import Icon from "../components/Icon.svelte";
-  import type { PhotoSummary, SuggestedReject } from "../api";
+  import type { PhotoSummary } from "../api";
   import type { SeriesLabel } from "./series-label";
-  import { isPair, pairSetting, photoUrl, viewLabel } from "./pair-view.svelte";
+  import { isPair, pairSetting, photoUrl } from "./pair-view.svelte";
+  import type { Stack } from "./stack";
+  import TileBadges from "./TileBadges.svelte";
 
   interface Props {
     photo: PhotoSummary;
+    /** Position in the timeline, for finding the tile under the pointer. */
+    index?: number;
     size: number;
     selected: boolean;
     focused: boolean;
@@ -16,8 +20,8 @@
     ontoggle?: () => void;
     /** Whether several photos are being selected (checkboxes stay visible). */
     selecting?: boolean;
-    /** A stacked series' size and whether it is expanded (stacking only). */
-    stack?: { count: number; expanded: boolean } | null;
+    /** The photos stacked behind the tile (stacking only). */
+    stack?: Stack | null;
     onstack?: () => void;
     /** Show the quality score on the tile (when sorting by it). */
     showQuality?: boolean;
@@ -29,6 +33,7 @@
 
   let {
     photo,
+    index,
     size,
     selected,
     focused,
@@ -56,12 +61,6 @@
     else failed = true;
   }
 
-  /** Why the app suggests rejecting a photo, in words. */
-  const REJECT_REASONS = {
-    blurred: "reject.inText.blurred",
-    duplicate: "reject.inText.duplicate",
-  } as const satisfies Record<SuggestedReject, MessageKey>;
-
   /** Picks get a green ring, the app's suggestions a light-green one. */
   const ring = $derived(
     photo.flag === "pick"
@@ -85,7 +84,12 @@
 </script>
 
 <!-- The timeline draws series frames behind tiles. -->
-<div class="cell" style:width={`${size}px`} style:height={`${size}px`}>
+<div
+  class="cell"
+  style:width={`${size}px`}
+  style:height={`${size}px`}
+  data-index={index}
+>
   <button
     class="tile"
     class:selected
@@ -112,49 +116,7 @@
         {onerror}
       />
     {/if}
-    <span class="badges">
-      {#if photo.flag === "pick"}<span class="badge pick" title={t("tile.pick")}
-          ><Icon name="check" /></span
-        >{/if}
-      {#if photo.keeper && photo.flag === "unflagged"}<span
-          class="badge auto"
-          title={t("tile.autoTitle")}
-          data-testid="tile-auto-picked"
-          ><Icon name="check" /> {t("tile.auto")}</span
-        >{/if}
-      {#if photo.suggested_reject && photo.flag === "unflagged"}<span
-          class="badge suggest"
-          title={t("tile.suggestTitle", {
-            reason: t(REJECT_REASONS[photo.suggested_reject]),
-          })}
-          data-testid="tile-suggested-reject"
-          ><Icon name="x-mark" /> {t("tile.suggest")}</span
-        >{/if}
-      {#if photo.flag === "reject"}<span
-          class="badge reject"
-          title={t("tile.rejected")}><Icon name="x-mark" /></span
-        >{/if}
-      {#if photo.has_raw}<span
-          class="badge raw"
-          title={isPair(photo)
-            ? t("tile.pairTitle", {
-                image: viewLabel(photo, "image"),
-                shown: viewLabel(photo, pairSetting.view),
-              })
-            : "RAW"}
-          data-testid="tile-raw">RAW</span
-        >{/if}
-      {#if photo.eyes_closed}<span
-          class="badge eyes"
-          title={t("tile.eyesTitle")}
-          data-testid="tile-eyes-closed">{t("tile.eyes")}</span
-        >{/if}
-      {#if showQuality && quality}<span
-          class="badge"
-          title={t("tile.qualityTitle")}
-          data-testid="tile-quality">{quality}</span
-        >{/if}
-    </span>
+    <TileBadges {photo} quality={showQuality ? quality : null} />
     {#if ring}
       <span
         class="ring {ring}"
@@ -165,7 +127,7 @@
     {/if}
     {#if photo.best_in_series}
       <span class="best-mark" title={t("tile.best")} data-testid="best-mark"
-        ><Icon name="star" /></span
+        ><Icon name="star" /> {t("tile.bestShort")}</span
       >
     {/if}
     {#if label && (label.head || label.tag)}
@@ -209,10 +171,10 @@
       aria-expanded={stack.expanded}
       title={stack.expanded
         ? t("tile.stack")
-        : t("tile.unstack", { count: stack.count })}
+        : t("tile.unstack", { count: stack.total })}
       aria-label={stack.expanded
         ? t("tile.stack")
-        : t("tile.unstack", { count: stack.count })}
+        : t("tile.unstack", { count: stack.total })}
       onclick={() => onstack?.()}
       ><Icon name="rectangle-stack" />{stack.expanded
         ? ""
@@ -256,12 +218,14 @@
   }
 
   .tile.best {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
+    border-color: var(--best);
+    box-shadow: 0 0 0 2px var(--best);
   }
 
   .tile.best.selected {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 45%, transparent);
+    box-shadow:
+      0 0 0 2px var(--best),
+      0 0 0 5px color-mix(in srgb, var(--info) 60%, transparent);
   }
 
   .tile.focused {
@@ -304,61 +268,21 @@
     overflow-wrap: anywhere;
   }
 
-  .badges {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    display: flex;
-    gap: 3px;
-  }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2em;
-    --icon-size: 0.85rem;
-    font-size: 0.7rem;
-    font-weight: 700;
-    line-height: 1.35;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: rgb(0 0 0 / 0.62);
-    color: #fff;
-  }
-
-  .badge.pick {
-    background: var(--accent);
-  }
-
-  .badge.auto {
-    color: #8ee3ad;
-  }
-
-  .badge.reject {
-    background: var(--danger);
-  }
-
-  /* Like the auto-pick badge: a suggestion, not a decision. */
-  .badge.suggest {
-    color: #f4a7a7;
-  }
-
-  .badge.eyes {
-    background: color-mix(in srgb, var(--danger) 80%, black);
-  }
-
+  /* The star of a series: a label in the corner that no photo hides. */
   .best-mark {
     position: absolute;
-    top: 6px;
-    right: 6px;
-    width: 1.3rem;
-    height: 1.3rem;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-fg);
-    --icon-size: 0.8rem;
+    top: 0;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    padding: 0.2rem 0.55rem 0.25rem 0.45rem;
+    border-bottom-left-radius: 8px;
+    background: var(--best);
+    color: var(--best-fg);
+    font-size: 0.78rem;
+    font-weight: 750;
+    --icon-size: 0.95rem;
   }
 
   .check {
@@ -384,8 +308,9 @@
     background: rgb(0 0 0 / 0.55);
   }
 
+  /* Below the label of the best photo. */
   .check.shifted {
-    right: 1.9rem;
+    top: 2rem;
   }
 
   .cell:hover .check,

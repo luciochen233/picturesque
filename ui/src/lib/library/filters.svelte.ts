@@ -267,6 +267,12 @@ export class Filters {
     if (!this.expanded.delete(seriesId)) this.expanded.add(seriesId);
   }
 
+  /** Shows these series in full while series are stacked. */
+  expand(seriesIds: readonly number[]): void {
+    if (!this.stacked) return;
+    for (const id of seriesIds) this.expanded.add(id);
+  }
+
   clear(): void {
     this.from = "";
     this.to = "";

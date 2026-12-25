@@ -8,6 +8,8 @@ const SETTINGS: Settings = {
   path_template: "{year}/{date}/{name}.{ext}",
   sidecar_naming: "file_extension",
   series: {
+    grouping: "smart",
+    tightness: 50,
     max_gap_seconds: 30,
     max_distance: 16,
     group_gap_seconds: 600,

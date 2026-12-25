@@ -93,3 +93,58 @@ test("selects photos with click, shift-click and ctrl-click", async ({
   await page.getByTestId("open-compare").click();
   await expect(page.getByTestId("compare-pane")).toHaveCount(2);
 });
+
+test("selects every photo with Ctrl+A right after the app opens", async ({
+  page,
+  request,
+}) => {
+  const { total } = await call<{ total: number }>(
+    request,
+    "photo_facets",
+    null,
+  );
+  await page.goto("/");
+  await expect(page.locator("[data-photo-id]").first()).toBeVisible();
+
+  // Nothing was clicked or focused, and most photos are not loaded.
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(page.getByTestId("selection-count")).toHaveText(
+    `${total} selected`,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("selection-count")).toHaveCount(0);
+
+  // In a text field it selects the text.
+  await page.getByTestId("search").fill("beach");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(page.getByTestId("search")).toHaveValue("");
+  await expect(page.getByTestId("selection-count")).toHaveCount(0);
+});
+
+test("opens and closes the preview with Space", async ({ page }) => {
+  await page.goto("/");
+  const tiles = page.locator("[data-photo-id]");
+  await expect(tiles.nth(1)).toBeVisible();
+  const timeline = page.getByTestId("timeline");
+  const loupe = page.getByTestId("loupe");
+
+  // Nothing selected: the first photo on screen. The grid does not scroll.
+  await page.keyboard.press("Space");
+  await expect(loupe).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(loupe).toBeHidden();
+  await expect(tiles.nth(0)).toHaveAttribute("aria-pressed", "true");
+  expect(await timeline.evaluate((el) => el.scrollTop)).toBe(0);
+
+  // It does not press the button that has the focus.
+  await page.getByTestId("toggle-filters").focus();
+  await page.keyboard.press("Space");
+  await expect(loupe).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(loupe).toBeHidden();
+  await expect(page.getByTestId("toggle-filters")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

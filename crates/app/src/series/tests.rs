@@ -18,12 +18,14 @@ use crate::hooks::EventHooks;
 use crate::ports::catalog::PhotoCatalog;
 use crate::ports::events::{AppEvent, EventSink};
 use crate::ports::settings::SettingsStore;
-use crate::settings::SeriesSettings;
+use crate::settings::{SeriesGrouping, SeriesSettings};
 use crate::testing::{FakeMetadata, MemFs, TestWorld, fake_hash};
 
-/// Series settings of these tests: a time group ends after 30 seconds.
+/// Series settings of these tests: a time group ends after 30 seconds
+/// (smart grouping is tested in `regroup_tests`).
 fn short_groups() -> SeriesSettings {
     SeriesSettings {
+        grouping: SeriesGrouping::Pause,
         group_gap_seconds: 30,
         ..SeriesSettings::default()
     }
@@ -157,6 +159,8 @@ fn edits_apply_immediately_and_survive_reanalysis() {
             json!({ "photo_id": ids[2], "edit": "split" }),
         )
         .unwrap();
+    let likeliness = view["likeliness"].as_f64().unwrap();
+    assert!((0.5..=1.0).contains(&likeliness), "{likeliness}");
     assert_eq!(
         view,
         json!({
@@ -177,6 +181,8 @@ fn edits_apply_immediately_and_survive_reanalysis() {
                 { "photo_id": ids[2], "score": null },
                 { "photo_id": ids[3], "score": null },
             ],
+            "likeliness": view["likeliness"],
+            "edited": false,
         })
     );
     assert_eq!(series(&world), [vec![ids[0], ids[1]], vec![ids[2], ids[3]]]);
@@ -225,6 +231,8 @@ fn photo_series_describes_membership_and_validates_arguments() {
             "best_photo_id": null,
             "best_chosen": false,
             "ranking": [],
+            "likeliness": null,
+            "edited": false,
         })
     );
 
@@ -253,7 +261,7 @@ fn changing_thresholds_regroups_right_away() {
 
     api.call(
         "update_settings",
-        json!({ "series": { "group_gap_seconds": 60, "max_distance": 16 } }),
+        json!({ "series": { "grouping": "pause", "group_gap_seconds": 60, "max_distance": 16 } }),
     )
     .unwrap();
 

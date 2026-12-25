@@ -408,6 +408,10 @@ fn saves_valid_series_thresholds_and_rejects_others() {
             max_distance: 33,
             ..Default::default()
         },
+        SeriesSettings {
+            tightness: 101,
+            ..Default::default()
+        },
     ] {
         let err = service
             .update(SettingsUpdate {
@@ -428,6 +432,9 @@ fn partial_series_settings_take_defaults() {
         settings.series.max_distance,
         SeriesSettings::default().max_distance
     );
+    // Settings saved before smart grouping existed get it.
+    assert_eq!(settings.series.grouping, SeriesGrouping::Smart);
+    assert_eq!(settings.series.tightness, 50);
 }
 
 #[test]

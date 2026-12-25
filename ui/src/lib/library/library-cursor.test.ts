@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PhotoSummary, SeriesView } from "../api";
+import type { PhotoGroup, PhotoSummary, SeriesView } from "../api";
+import type { GroupRun } from "./groups";
 import {
   AUTO_ADVANCE_KEY,
   LibraryCursor,
@@ -181,5 +182,113 @@ describe("LibraryCursor", () => {
 
     const again = new LibraryCursor(list([1]), new Selection(), api, storage);
     expect(again.autoAdvance).toBe(true);
+  });
+
+  it("keeps several selected photos when it opens one of them", () => {
+    const { selection, cursor } = setup();
+    selection.clickRange(0, 2);
+    cursor.open(1);
+    expect(cursor.loupe).toBe(1);
+    expect(selection.size).toBe(3);
+    expect(selection.focus).toBe(1);
+    cursor.open(3);
+    expect([...selection.selected]).toEqual([3]);
+  });
+});
+
+/** A timeline of `total` photos, one series, with only the first page
+ * loaded until `finish` is called. */
+function partlyLoaded(total: number, loaded: number) {
+  const all = Array.from({ length: total }, (_, i) => photo(i + 1, 1));
+  let finish = () => {};
+  const list = {
+    photos: all.slice(0, loaded),
+    total,
+    runs: [
+      { group: { series_id: 1, count: total } as PhotoGroup, start: 0 },
+    ] as GroupRun[],
+    ensureLoaded: vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            list.photos = all;
+            resolve();
+          };
+        }),
+    ),
+  };
+  const selection = new Selection();
+  const cursor = new LibraryCursor(list, selection, api);
+  return { list, selection, cursor, finish: () => finish() };
+}
+
+describe("LibraryCursor beyond the loaded photos", () => {
+  it("selects every photo at once and loads the rest", async () => {
+    const { list, selection, cursor, finish } = partlyLoaded(1000, 300);
+    const done = cursor.selectAll();
+
+    expect(selection.size).toBe(1000);
+    expect(list.ensureLoaded).toHaveBeenCalledWith(999);
+    finish();
+    await done;
+    // Now the photos are followed when the list changes.
+    cursor.remap(list.photos, list.photos.slice(1));
+    expect(selection.size).toBe(999);
+  });
+
+  it("decides photos that are not loaded, once they are", async () => {
+    const { list, cursor, finish } = partlyLoaded(1000, 300);
+    void cursor.selectAll();
+    const change = vi.fn(async () => {});
+
+    const decided = cursor.decide(change, false);
+    expect(change).not.toHaveBeenCalled();
+    finish();
+    expect(await decided).toBe(true);
+
+    expect(list.photos).toHaveLength(1000);
+    expect(change).toHaveBeenCalledWith(
+      Array.from({ length: 1000 }, (_, i) => i),
+    );
+  });
+
+  it("decides nothing when the selection changed while loading", async () => {
+    const { selection, cursor, finish } = partlyLoaded(1000, 300);
+    void cursor.selectAll();
+    const change = vi.fn(async () => {});
+
+    const decided = cursor.decide(change, false);
+    selection.click(3);
+    finish();
+
+    expect(await decided).toBe(false);
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("decides loaded photos at once", () => {
+    const { selection, cursor } = partlyLoaded(1000, 300);
+    selection.click(3);
+    const change = vi.fn(async () => {});
+    void cursor.decide(change, true);
+    expect(change).toHaveBeenCalledWith([3]);
+    expect(selection.focus).toBe(4);
+  });
+
+  it("loads the rest of a series before selecting it", async () => {
+    const { list, selection, cursor, finish } = partlyLoaded(1000, 300);
+    const done = cursor.selectRun(list.runs[0]!);
+    expect(selection.size).toBe(0);
+    finish();
+    await done;
+    expect(selection.size).toBe(1000);
+    expect(selection.focus).toBe(0);
+  });
+
+  it("selects a series by its photos without series in the timeline", async () => {
+    const { photos, selection, cursor } = setup();
+    await cursor.selectSeries(7, [4, 2, 99]);
+    expect([...selection.selected]).toEqual([1, 3]);
+    await cursor.selectSeries(null, [photos.photos[0]!.id]);
+    expect([...selection.selected]).toEqual([0]);
   });
 });

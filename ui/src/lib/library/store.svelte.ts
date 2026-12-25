@@ -1,20 +1,26 @@
 import type {
   PhotoFacets,
+  PhotoGroup,
   PhotoPage,
   PhotoQuery,
   PhotoSort,
   PhotoSummary,
 } from "../api";
 import { ApiError } from "../api";
+import { groupRuns } from "./groups";
 import { buildSections, type Section } from "./layout";
+import { readonlySet } from "./readonly-set";
 
 /** Backend calls the library needs (injectable for tests). */
 export interface LibraryApi {
   queryPhotos(query: PhotoQuery): Promise<PhotoPage>;
   photoFacets(filter?: PhotoQuery): Promise<PhotoFacets>;
+  photoGroups(filter?: PhotoQuery): Promise<PhotoGroup[]>;
 }
 
 const PAGE = 300;
+/** The largest page the backend gives, for loading many photos at once. */
+const MAX_PAGE = 1000;
 
 /** Photos to show in a given order (search results), with a heading. */
 export interface Ranking {
@@ -22,10 +28,25 @@ export interface Ranking {
   label: string;
 }
 
+/** How far a list is loaded. A reload starts a new one, so that a page
+ * asked for before it is never added to the new list. */
+interface Pager {
+  query: PhotoQuery;
+  /** Where the next page starts; `null` when every photo is loaded. */
+  cursor: string | null;
+  queue: Promise<void>;
+}
+
+const pager = (query: PhotoQuery, cursor: string | null): Pager => ({
+  query,
+  cursor,
+  queue: Promise.resolve(),
+});
+
 /**
- * The timeline's data: day counts (so the full layout is known up front)
- * and the photos, loaded page by page in newest-first order as they are
- * needed.
+ * The timeline's data: day counts and series (so the full layout is known
+ * up front) and the photos, loaded page by page in newest-first order as
+ * they are needed.
  */
 export class LibraryStore {
   facets = $state<PhotoFacets | null>(null);
@@ -34,15 +55,16 @@ export class LibraryStore {
   onreorder: ((before: PhotoSummary[], after: PhotoSummary[]) => void) | null =
     null;
 
-  /** Loaded photos; index i is the i-th photo of the timeline. */
-  photos = $state<PhotoSummary[]>([]);
+  /** Loaded photos; index i is the i-th photo of the timeline. Replaced,
+   * never changed in place (there can be tens of thousands). */
+  photos = $state.raw<PhotoSummary[]>([]);
   error = $state<string | null>(null);
   loading = $state(false);
 
-  private cursor: string | null = null;
-  private complete = false;
-  private queue: Promise<void> = Promise.resolve();
+  private pager = pager({}, null);
   private generation = 0;
+  /** The load or refresh started last. */
+  private latest: Promise<void> = Promise.resolve();
   /** Filters (and sort) applied to the timeline. */
   private filter: PhotoQuery = {};
   /** The sort `facets` were loaded for (sections follow it). */
@@ -51,27 +73,28 @@ export class LibraryStore {
   private ranking: Ranking | null = null;
   /** The heading of the ranked list `facets` were loaded for. */
   private rankedLabel = $state<string | null>(null);
+  /** The series of the timeline; `null` for orders without them. */
+  private groups = $state.raw<PhotoGroup[] | null>(null);
+
+  readonly sections: Section[] = $derived.by(() => {
+    if (!this.facets) return [];
+    const { days, total } = this.facets;
+    if (this.rankedLabel === null) return buildSections(days, total, this.sort);
+    const label = this.rankedLabel;
+    return total > 0 ? [{ day: null, label, start: 0, count: total }] : [];
+  });
+
+  /** The series and the photos between them, in timeline order; `null` when
+   * the timeline shows photos one after the other (other sorts, search
+   * results, or while the counts do not agree). */
+  readonly runs = $derived(
+    this.groups && groupRuns(this.groups, this.sections),
+  );
 
   constructor(private readonly api: LibraryApi) {}
 
   get total(): number {
     return this.facets?.total ?? 0;
-  }
-
-  get sections(): Section[] {
-    if (!this.facets) return [];
-    if (this.rankedLabel !== null)
-      return this.facets.total > 0
-        ? [
-            {
-              day: null,
-              label: this.rankedLabel,
-              start: 0,
-              count: this.facets.total,
-            },
-          ]
-        : [];
-    return buildSections(this.facets.days, this.facets.total, this.sort);
   }
 
   /**
@@ -84,12 +107,47 @@ export class LibraryStore {
     return this.load();
   }
 
+  /** Applies filters that only show more or fewer photos of some series.
+   * The view stays where it is, and positions follow their photos. */
+  updateFilter(filter: PhotoQuery): Promise<void> {
+    this.filter = filter;
+    return this.refresh();
+  }
+
+  /** Which of these photos the filters (and the search) let through,
+   * whether or not their series is stacked. */
+  async matching(photoIds: number[]): Promise<ReadonlySet<number>> {
+    const found = this.ranking && readonlySet(this.ranking.ids);
+    const ids = found ? photoIds.filter((id) => found.has(id)) : photoIds;
+    if (ids.length === 0) return readonlySet();
+    const { photos } = await this.api.queryPhotos({
+      ...this.filter,
+      collapse_series: undefined,
+      expanded_series: undefined,
+      photo_ids: ids,
+      limit: ids.length,
+    });
+    return readonlySet(photos.map((p) => p.id));
+  }
+
+  /** The series matching `query`; `null` without them, which shows the
+   * photos one after the other. */
+  private async groupsOf(query: PhotoQuery): Promise<PhotoGroup[] | null> {
+    if (query.sort === "imported_desc" || query.sort === "quality_desc")
+      return null;
+    try {
+      return await this.api.photoGroups(query);
+    } catch {
+      return null;
+    }
+  }
+
   /** Loads the ranked photos that match the filters, in ranking order. */
   private async loadRanked(ranking: Ranking, generation: number) {
     const query = { ...this.filter, photo_ids: ranking.ids };
     const [facets, page] = await Promise.all([
       this.api.photoFacets(query),
-      this.api.queryPhotos({ ...query, limit: 1000 }),
+      this.api.queryPhotos({ ...query, limit: MAX_PAGE }),
     ]);
     if (generation !== this.generation) return;
     const position: Record<number, number> = {};
@@ -97,16 +155,42 @@ export class LibraryStore {
     this.sort = this.filter.sort;
     this.rankedLabel = ranking.label;
     this.facets = facets;
+    this.groups = null;
     this.photos = [...page.photos].sort(
       (a, b) => (position[a.id] ?? 0) - (position[b.id] ?? 0),
     );
-    this.cursor = null;
-    this.complete = true;
-    this.queue = Promise.resolve();
+    this.pager = pager(query, null);
   }
 
-  /** (Re)loads facets and the first page. */
-  async load(): Promise<void> {
+  /** (Re)loads the counts and the first page. */
+  load(): Promise<void> {
+    return this.follow(this.loadFirst());
+  }
+
+  /**
+   * Reloads the counts and the photos loaded so far, in place, so the view
+   * keeps its scroll position (used when series or best photos change).
+   */
+  refresh(): Promise<void> {
+    return this.follow(this.reload());
+  }
+
+  /** Resolves once the newest load or refresh is done: one that is
+   * overtaken by a newer one ends without changing anything. */
+  async settled(): Promise<void> {
+    let seen;
+    do {
+      seen = this.latest;
+      await seen;
+    } while (seen !== this.latest);
+  }
+
+  private follow(work: Promise<void>): Promise<void> {
+    this.latest = work;
+    return this.settled();
+  }
+
+  private async loadFirst(): Promise<void> {
     const generation = ++this.generation;
     this.loading = true;
     this.error = null;
@@ -115,22 +199,66 @@ export class LibraryStore {
         await this.loadRanked(this.ranking, generation);
         return;
       }
-      const [facets, page] = await Promise.all([
-        this.api.photoFacets(this.filter),
-        this.api.queryPhotos({ ...this.filter, limit: PAGE }),
+      const query = this.filter;
+      const [facets, groups, page] = await Promise.all([
+        this.api.photoFacets(query),
+        this.groupsOf(query),
+        this.api.queryPhotos({ ...query, limit: PAGE }),
       ]);
       if (generation !== this.generation) return;
-      this.sort = this.filter.sort;
+      this.sort = query.sort;
       this.rankedLabel = null;
       this.facets = facets;
+      this.groups = groups;
       this.photos = page.photos;
-      this.cursor = page.next_cursor;
-      this.complete = page.next_cursor === null;
-      this.queue = Promise.resolve();
+      this.pager = pager(query, page.next_cursor);
     } catch (e) {
       this.error = ApiError.from(e).message;
     } finally {
       this.loading = false;
+    }
+  }
+
+  private async reload(): Promise<void> {
+    const generation = ++this.generation;
+    try {
+      if (this.ranking) {
+        const before = this.photos;
+        await this.loadRanked(this.ranking, generation);
+        if (generation === this.generation)
+          this.onreorder?.(before, this.photos);
+        return;
+      }
+      const query = this.filter;
+      const [facets, groups] = await Promise.all([
+        this.api.photoFacets(query),
+        this.groupsOf(query),
+      ]);
+      const photos: PhotoSummary[] = [];
+      let cursor: string | null = null;
+      do {
+        const missing = this.photos.length - photos.length;
+        const page: PhotoPage = await this.api.queryPhotos({
+          ...query,
+          limit: Math.min(MAX_PAGE, Math.max(PAGE, missing)),
+          cursor: cursor ?? undefined,
+        });
+        if (generation !== this.generation) return;
+        photos.push(...page.photos);
+        cursor = page.next_cursor;
+        // More may have been loaded meanwhile: keep as many.
+      } while (cursor !== null && photos.length < this.photos.length);
+      this.sort = query.sort;
+      // A refresh can overtake the load that cleared a search.
+      this.rankedLabel = null;
+      this.facets = facets;
+      this.groups = groups;
+      const before = this.photos;
+      this.photos = photos;
+      this.pager = pager(query, cursor);
+      this.onreorder?.(before, photos);
+    } catch (e) {
+      if (generation === this.generation) this.error = ApiError.from(e).message;
     }
   }
 
@@ -141,78 +269,52 @@ export class LibraryStore {
       const query = this.ranking
         ? { ...this.filter, photo_ids: this.ranking.ids }
         : this.filter;
-      const facets = await this.api.photoFacets(query);
-      if (generation === this.generation) this.facets = facets;
+      const [facets, groups] = await Promise.all([
+        this.api.photoFacets(query),
+        this.ranking ? null : this.groupsOf(query),
+      ]);
+      if (generation !== this.generation) return;
+      this.facets = facets;
+      // The series do not change with a decision: without an answer, keep
+      // the known ones.
+      if (groups) this.groups = groups;
     } catch {
       // Stale counts are harmless; the next load fixes them.
     }
   }
 
-  /**
-   * Reloads facets and the photos loaded so far, in place, so the view
-   * keeps its scroll position (used when series or best photos change).
-   */
-  async refresh(): Promise<void> {
-    const generation = ++this.generation;
-    const want = Math.max(1, this.photos.length);
-    try {
-      if (this.ranking) {
-        await this.loadRanked(this.ranking, generation);
-        return;
-      }
-      const facets = await this.api.photoFacets(this.filter);
-      const photos: PhotoSummary[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: PhotoPage = await this.api.queryPhotos({
-          ...this.filter,
-          limit: PAGE,
-          cursor: cursor ?? undefined,
-        });
-        if (generation !== this.generation) return;
-        photos.push(...page.photos);
-        cursor = page.next_cursor;
-      } while (cursor !== null && photos.length < want);
-      this.sort = this.filter.sort;
-      // A refresh can overtake the load that cleared a search.
-      this.rankedLabel = null;
-      this.facets = facets;
-      this.onreorder?.(this.photos, photos);
-      this.photos = photos;
-      this.cursor = cursor;
-      this.complete = cursor === null;
-      this.queue = Promise.resolve();
-    } catch (e) {
-      if (generation === this.generation) this.error = ApiError.from(e).message;
-    }
+  /** Loads pages until photo `index` is available (or there are no more),
+   * also when the list is reloaded meanwhile. */
+  async ensureLoaded(index: number): Promise<void> {
+    let used;
+    do {
+      const list = (used = this.pager);
+      list.queue = list.queue.then(() => this.loadUpTo(list, index));
+      await list.queue;
+    } while (used !== this.pager);
   }
 
-  /** Loads pages until photo `index` is available (or there are no more). */
-  ensureLoaded(index: number): Promise<void> {
-    const generation = this.generation;
-    this.queue = this.queue.then(async () => {
-      while (
-        generation === this.generation &&
-        !this.complete &&
-        this.photos.length <= index
-      ) {
-        try {
-          const page = await this.api.queryPhotos({
-            ...this.filter,
-            limit: PAGE,
-            cursor: this.cursor ?? undefined,
-          });
-          if (generation !== this.generation) return;
-          this.photos = [...this.photos, ...page.photos];
-          this.cursor = page.next_cursor;
-          this.complete = page.next_cursor === null;
-        } catch (e) {
-          this.error = ApiError.from(e).message;
-          return;
-        }
+  private async loadUpTo(list: Pager, index: number): Promise<void> {
+    while (
+      list === this.pager &&
+      list.cursor !== null &&
+      this.photos.length <= index
+    ) {
+      const far = index - this.photos.length >= MAX_PAGE;
+      try {
+        const page = await this.api.queryPhotos({
+          ...list.query,
+          limit: far ? MAX_PAGE : PAGE,
+          cursor: list.cursor,
+        });
+        if (list !== this.pager) return;
+        this.photos = [...this.photos, ...page.photos];
+        list.cursor = page.next_cursor;
+      } catch (e) {
+        this.error = ApiError.from(e).message;
+        return;
       }
-    });
-    return this.queue;
+    }
   }
 
   /** Distinct cities among the loaded photos of a section. */

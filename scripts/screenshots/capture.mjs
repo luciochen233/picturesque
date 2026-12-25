@@ -222,7 +222,7 @@ async function libraryScreens(browser, all, people) {
     // suggested rejects marked.
     await page.getByTestId("filter-from").fill(PORTRAITS);
     await page.getByTestId("filter-to").fill(PORTRAITS);
-    await page.getByTestId("series-frame").first().waitFor();
+    await page.getByTestId("series-card").first().waitFor();
     await page.getByTestId("timeline").evaluate((el) => (el.scrollTop = 0));
     await shoot(page, "series", theme);
 

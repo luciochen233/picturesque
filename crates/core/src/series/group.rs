@@ -2,8 +2,6 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDateTime;
-
 use super::SeriesEdit;
 use super::tree::SeriesFacts;
 use crate::metadata::GeoPoint;
@@ -37,6 +35,21 @@ fn distance_m(a: GeoPoint, b: GeoPoint) -> f64 {
     2.0 * EARTH_RADIUS_M * h.sqrt().asin()
 }
 
+/// Whether nothing between two photos forces a new group: the pause is at
+/// most the longest one and, when both have GPS, they are close by. An
+/// unknown time or place does not separate them.
+pub(super) fn near(a: &SeriesFacts<'_>, b: &SeriesFacts<'_>, settings: GroupSettings) -> bool {
+    let in_time = match (a.input.captured, b.input.captured) {
+        (Some(a), Some(b)) => (b - a).num_seconds() <= i64::from(settings.gap_seconds),
+        _ => true,
+    };
+    let in_space = match (a.gps, b.gps) {
+        (Some(a), Some(b)) => distance_m(a, b) <= settings.gps_jump_m,
+        _ => true,
+    };
+    in_time && in_space
+}
+
 /// Splits photos into time groups of at least two, each in capture order,
 /// ordered by first photo. Undated photos are in no group. A `Split` edit
 /// starts a group at that photo, a `Join` keeps it with the one before.
@@ -45,36 +58,28 @@ pub fn group_photos<'a, 'b>(
     edits: &HashMap<PhotoId, SeriesEdit>,
     settings: GroupSettings,
 ) -> Vec<Vec<&'b SeriesFacts<'a>>> {
-    let mut dated: Vec<(NaiveDateTime, &SeriesFacts)> = photos
+    let mut dated: Vec<&SeriesFacts> = photos
         .iter()
-        .filter_map(|p| p.input.captured.map(|t| (t, p)))
+        .filter(|p| p.input.captured.is_some())
         .collect();
-    dated.sort_by_key(|(t, p)| (*t, p.input.id));
+    dated.sort_by_key(|p| p.input.order());
 
     let mut groups: Vec<Vec<&SeriesFacts>> = Vec::new();
     let mut current: Vec<&SeriesFacts> = Vec::new();
-    let mut previous: Option<(NaiveDateTime, &SeriesFacts)> = None;
-    for (time, photo) in dated {
-        let joins = previous.is_some_and(|(prev_time, prev)| match edits.get(&photo.input.id) {
-            Some(SeriesEdit::Split) => false,
-            Some(SeriesEdit::Join) => true,
-            None => {
-                let near_in_time =
-                    (time - prev_time).num_seconds() <= i64::from(settings.gap_seconds);
-                let near_in_space = match (prev.gps, photo.gps) {
-                    (Some(a), Some(b)) => distance_m(a, b) <= settings.gps_jump_m,
-                    _ => true,
-                };
-                near_in_time && near_in_space
-            }
-        });
+    for photo in dated {
+        let joins = current
+            .last()
+            .is_some_and(|prev| match edits.get(&photo.input.id) {
+                Some(SeriesEdit::Split) => false,
+                Some(SeriesEdit::Join) => true,
+                None => near(prev, photo, settings),
+            });
         if !joins && current.len() >= 2 {
             groups.push(std::mem::take(&mut current));
         } else if !joins {
             current.clear();
         }
         current.push(photo);
-        previous = Some((time, photo));
     }
     if current.len() >= 2 {
         groups.push(current);

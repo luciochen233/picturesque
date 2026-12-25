@@ -55,6 +55,97 @@ describe("Selection", () => {
   });
 });
 
+describe("selecting a series by its header", () => {
+  it("selects all of its photos and focuses the first", () => {
+    const s = new Selection();
+    s.click(9);
+    s.clickRange(2, 4);
+
+    expect(list(s)).toEqual([2, 3, 4]);
+    expect(s.focus).toBe(2);
+    expect(s.hasRange(2, 4)).toBe(true);
+    expect(s.hasRange(1, 3)).toBe(false);
+  });
+
+  it("adds and removes whole series with ctrl/cmd", () => {
+    const s = new Selection();
+    s.clickRange(0, 1);
+    s.clickRange(5, 6, { toggle: true });
+    expect(list(s)).toEqual([0, 1, 5, 6]);
+
+    // Partly selected: completed first, removed only then.
+    s.click(6, { toggle: true });
+    s.clickRange(5, 6, { toggle: true });
+    expect(list(s)).toEqual([0, 1, 5, 6]);
+    s.clickRange(5, 6, { toggle: true });
+    expect(list(s)).toEqual([0, 1]);
+  });
+
+  it("extends over whole series with shift, in both directions", () => {
+    const s = new Selection();
+    s.clickRange(4, 6);
+    s.clickRange(9, 11, { shift: true });
+    expect(list(s)).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+    // Back over the start: the first clicked series stays in it.
+    s.clickRange(1, 2, { shift: true });
+    expect(list(s)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("selects given photos", () => {
+    const s = new Selection();
+    s.set([7, 3]);
+    expect(list(s)).toEqual([3, 7]);
+    expect(s.focus).toBe(3);
+    s.set([]);
+    expect(s.focus).toBeNull();
+  });
+});
+
+describe("selecting everything", () => {
+  const photos = (n: number, from = 1) =>
+    Array.from({ length: n }, (_, i) => ({ id: from + i }));
+
+  it("covers photos that are not loaded, quickly", () => {
+    const s = new Selection();
+    const start = performance.now();
+    s.selectAll(20_000);
+    expect(performance.now() - start).toBeLessThan(100);
+    expect(s.size).toBe(20_000);
+    expect(s.has(19_999)).toBe(true);
+    // The view does not jump to the first photo.
+    expect(s.focus).toBeNull();
+  });
+
+  it("stays the whole view while the rest is loading", () => {
+    const s = new Selection();
+    s.selectAll(1000);
+    s.remap(photos(300), photos(300), 999);
+    expect(s.size).toBe(999);
+  });
+
+  it("follows the photos once they are all loaded", () => {
+    const s = new Selection();
+    s.selectAll(3);
+    s.allLoaded();
+    // A photo imported meanwhile is not selected.
+    s.remap(photos(3), photos(4, 0), 4);
+    expect(list(s)).toEqual([1, 2, 3]);
+  });
+
+  it("counts the user's changes, not the list's", () => {
+    const s = new Selection();
+    s.selectAll(3);
+    const { edits } = s;
+    s.allLoaded();
+    s.remap(photos(3), photos(2));
+    expect(s.edits).toBe(edits);
+    s.click(1);
+    expect(s.edits).not.toBe(edits);
+    s.remap(photos(3), photos(2), 2);
+    expect(list(s)).toEqual([1]);
+  });
+});
+
 describe("remapping after the list changed", () => {
   const list = (...ids: number[]) => ids.map((id) => ({ id }));
 

@@ -1,12 +1,14 @@
 /**
  * Timeline layout: day sections laid out as a header row followed by rows
- * of square tiles. Everything is computed from photo counts per day, so the
- * whole timeline has its exact height before any photo is loaded, and only
- * rows near the viewport need to be rendered.
+ * of square tiles; with groups, every series is a card on lines of its own.
+ * Everything is computed from photo counts, so the whole timeline has its
+ * exact height before any photo is loaded, and only rows near the viewport
+ * need to be rendered.
  */
 
 import { t } from "../i18n";
 import type { PhotoSort } from "../api";
+import { firstWhere, isCard, type GroupRun } from "./groups";
 
 /** A day (or the undated photos) and where its photos start in the list. */
 export interface Section {
@@ -19,16 +21,29 @@ export interface Section {
   count: number;
 }
 
-export type Row =
-  | { kind: "header"; section: Section; top: number; height: number }
-  | {
-      kind: "tiles";
-      section: Section;
-      top: number;
-      height: number;
-      start: number;
-      end: number;
-    };
+/** A series drawn as one card around its header and all of its rows. */
+export interface Card {
+  run: GroupRun;
+  top: number;
+  height: number;
+}
+
+interface Placed {
+  top: number;
+  height: number;
+  /** The photos in the row; for a header, where the next ones start. */
+  start: number;
+  end: number;
+}
+
+export type Row = Placed &
+  (
+    | { kind: "header"; section: Section }
+    /** The header of a series' card. */
+    | { kind: "group"; card: Card }
+    /** Photos; `card` is `null` for those that flow on together. */
+    | { kind: "tiles"; section: Section; card: Card | null }
+  );
 
 export interface Metrics {
   /** Usable width of the grid. */
@@ -39,11 +54,25 @@ export interface Metrics {
   headerHeight: number;
 }
 
+/** Series to draw as cards, and the size of what surrounds their tiles. */
+export interface Grouping {
+  runs: readonly GroupRun[];
+  /** Height of a card's header. */
+  headerHeight: number;
+  /** Space between a card and whatever comes before and after it. */
+  gap: number;
+  /** Space between a card's edge and its tiles. */
+  pad: number;
+}
+
 export interface Layout {
   rows: Row[];
   height: number;
   columns: number;
   tile: number;
+  /** How far tiles start from the left edge (inside cards or not, so that
+   * columns line up). */
+  inset: number;
 }
 
 /** Heading of the single section of sorts that do not group by day. */
@@ -79,32 +108,72 @@ export function buildSections(
   return sections;
 }
 
-export function computeLayout(sections: Section[], m: Metrics): Layout {
+export function computeLayout(
+  sections: Section[],
+  m: Metrics,
+  grouping: Grouping | null = null,
+): Layout {
+  const inset = grouping?.pad ?? 0;
+  const width = m.width - 2 * inset;
   const columns = Math.max(
     1,
-    Math.floor((m.width + m.gap) / (m.minTile + m.gap)),
+    Math.floor((width + m.gap) / (m.minTile + m.gap)),
   );
-  const tile = Math.max(1, (m.width - m.gap * (columns - 1)) / columns);
+  const tile = Math.max(1, (width - m.gap * (columns - 1)) / columns);
   const rows: Row[] = [];
   let top = 0;
-  for (const section of sections) {
-    rows.push({ kind: "header", section, top, height: m.headerHeight });
-    top += m.headerHeight;
-    for (let i = 0; i < section.count; i += columns) {
-      const start = section.start + i;
-      const end = Math.min(section.start + section.count, start + columns);
-      rows.push({
-        kind: "tiles",
-        section,
-        top,
-        height: tile + m.gap,
-        start,
-        end,
-      });
-      top += tile + m.gap;
+
+  /** Rows of the photos [from, to); ends below the last row's gap. */
+  function tiles(
+    section: Section,
+    from: number,
+    to: number,
+    card: Card | null,
+  ) {
+    const height = tile + m.gap;
+    for (let start = from; start < to; start += columns) {
+      const end = Math.min(to, start + columns);
+      rows.push({ kind: "tiles", section, card, top, height, start, end });
+      top += height;
     }
   }
-  return { rows, height: top, columns, tile };
+
+  function card(section: Section, run: GroupRun, g: Grouping) {
+    const { start } = run;
+    const box: Card = { run, top, height: 0 };
+    const height = g.headerHeight;
+    rows.push({ kind: "group", card: box, top, height, start, end: start });
+    top += height;
+    tiles(section, start, start + run.group.count, box);
+    top += g.pad - m.gap;
+    box.height = top - box.top;
+    top += g.gap;
+  }
+
+  let next = 0;
+  for (const section of sections) {
+    const { start } = section;
+    const height = m.headerHeight;
+    rows.push({ kind: "header", section, top, height, start, end: start });
+    top += height;
+    const end = start + section.count;
+    // Photos not in a card are laid out together once a card (or the end
+    // of the day) follows.
+    let loose = start;
+    for (const runs = grouping?.runs ?? []; next < runs.length; next++) {
+      const run = runs[next]!;
+      if (run.start >= end) break;
+      if (!grouping || !isCard(run)) continue;
+      if (loose < run.start) {
+        tiles(section, loose, run.start, null);
+        top += grouping.gap - m.gap;
+      }
+      card(section, run, grouping);
+      loose = run.start + run.group.count;
+    }
+    tiles(section, loose, end, null);
+  }
+  return { rows, height: top, columns, tile, inset };
 }
 
 /** Rows overlapping [scrollTop - overscan, scrollTop + viewport + overscan]. */
@@ -116,34 +185,39 @@ export function visibleRows(
 ): Row[] {
   const from = scrollTop - overscan;
   const to = scrollTop + viewport + overscan;
-  // First row whose bottom is below `from`.
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const r = rows[mid]!;
-    if (r.top + r.height <= from) lo = mid + 1;
-    else hi = mid;
-  }
   const out: Row[] = [];
-  for (let i = lo; i < rows.length && rows[i]!.top < to; i++)
-    out.push(rows[i]!);
+  let i = firstWhere(rows, (r) => r.top + r.height > from);
+  for (; i < rows.length && rows[i]!.top < to; i++) out.push(rows[i]!);
   return out;
+}
+
+/** The cards the given rows belong to, each once. */
+export function cardsOf(rows: Row[]): Card[] {
+  const cards: Card[] = [];
+  for (const row of rows)
+    if (row.kind !== "header" && row.card && row.card !== cards.at(-1))
+      cards.push(row.card);
+  return cards;
+}
+
+/** Position in `rows` of the row of tiles with photo `index`, or -1. */
+function rowOf(rows: Row[], index: number): number {
+  // Header rows hold no photos: they end where the next photo starts.
+  const at = firstWhere(rows, (r) => r.end > index);
+  const row = rows[at];
+  return row?.kind === "tiles" && index >= row.start ? at : -1;
 }
 
 /** Top of the row containing photo `index`, for scrolling it into view. */
 export function rowTopOf(rows: Row[], index: number): number | null {
-  for (const r of rows) {
-    if (r.kind === "tiles" && index >= r.start && index < r.end) return r.top;
-  }
-  return null;
+  return rows[rowOf(rows, index)]?.top ?? null;
 }
 
 export type Direction = "left" | "right" | "up" | "down";
 
 /**
  * The photo next to `index` in the laid-out timeline. Up and down go to the
- * same column of the previous or next row of tiles (across day headers),
+ * same column of the previous or next row of tiles (across headers),
  * or the last tile of a shorter row. Returns `index` at the edges.
  */
 export function neighbour(
@@ -154,23 +228,23 @@ export function neighbour(
 ): number {
   if (direction === "left") return Math.max(0, index - 1);
   if (direction === "right") return Math.min(total - 1, index + 1);
-  const tileRows = rows.filter(
-    (r): r is Extract<Row, { kind: "tiles" }> => r.kind === "tiles",
-  );
-  const at = tileRows.findIndex((r) => index >= r.start && index < r.end);
+  const at = rowOf(rows, index);
   if (at === -1) return index;
-  const target = tileRows[direction === "up" ? at - 1 : at + 1];
+  const step = direction === "up" ? -1 : 1;
+  let to = at + step;
+  while (rows[to] && rows[to]!.kind !== "tiles") to += step;
+  const target = rows[to];
   if (!target) return index;
-  const column = index - tileRows[at]!.start;
+  const column = index - rows[at]!.start;
   return Math.min(target.start + column, target.end - 1);
 }
 
 /** A frame drawn around consecutive tiles of one series within a row. */
 export interface SeriesSegment {
   seriesId: number;
-  /** Offset of the first tile from the row's left edge. */
   /** Index of the segment's first photo. */
   first: number;
+  /** Offset of the first tile from the row's left edge. */
   left: number;
   width: number;
   /** The series continues on the previous / next row. */

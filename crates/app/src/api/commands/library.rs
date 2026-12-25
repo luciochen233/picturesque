@@ -8,6 +8,7 @@ pub(in crate::api) const COMMANDS: &[&str] = &[
     "get_photo",
     "set_decisions",
     "photo_facets",
+    "photo_groups",
     "library_insights",
     "library_stats",
     "similar_photos",
@@ -15,6 +16,10 @@ pub(in crate::api) const COMMANDS: &[&str] = &[
     "photo_series",
     "edit_series",
     "choose_best",
+    "merge_series",
+    "split_series",
+    "reset_series",
+    "assign_series",
     "people",
     "rename_person",
     "merge_people",
@@ -122,20 +127,25 @@ impl Api {
                 Ok(Value::Null)
             }
             "photo_facets" => {
-                let FacetsArgs { filter } = if args.is_null() {
-                    FacetsArgs::default()
-                } else {
-                    parse_args(command, args)?
-                };
-                if let Some(f) = &filter {
-                    f.validate()
-                        .map_err(|m| ApiError::new(ApiErrorCode::InvalidArguments, m))?;
-                }
+                let filter = filter_args(command, args)?;
                 respond(
                     self.catalog
                         .facets(filter.as_ref())
                         .map_err(catalog_error)?,
                 )
+            }
+            "photo_groups" => {
+                let query = filter_args(command, args)?.unwrap_or_default();
+                if !matches!(
+                    query.sort.unwrap_or_default(),
+                    PhotoSort::CapturedDesc | PhotoSort::CapturedAsc
+                ) {
+                    return Err(ApiError::new(
+                        ApiErrorCode::InvalidArguments,
+                        "Photos are grouped only when sorted by capture time.",
+                    ));
+                }
+                respond(self.catalog.groups(&query).map_err(catalog_error)?)
             }
             "library_insights" => {
                 no_args(command, &args)?;
@@ -186,8 +196,33 @@ impl Api {
                 respond(
                     self.series
                         .edit(PhotoId(photo_id), level.into(), edit.map(Into::into))
-                        .map_err(catalog_error)?,
+                        .map_err(regroup_error)?,
                 )
+            }
+            "merge_series" => {
+                let MergeSeriesArgs { photo_ids } = parse_args(command, args)?;
+                let ids: Vec<PhotoId> = photo_ids.into_iter().map(PhotoId).collect();
+                respond(self.series.merge(&ids).map_err(regroup_error)?)
+            }
+            "split_series" => {
+                let SplitSeriesArgs { photo_id, before } = parse_args(command, args)?;
+                respond(
+                    self.series
+                        .split(PhotoId(photo_id), before.map(PhotoId))
+                        .map_err(regroup_error)?,
+                )
+            }
+            "reset_series" => {
+                let PhotoArgs { photo_id } = parse_args(command, args)?;
+                respond(
+                    self.series
+                        .reset(PhotoId(photo_id))
+                        .map_err(regroup_error)?,
+                )
+            }
+            "assign_series" => {
+                let AssignSeriesArgs { assignments } = parse_args(command, args)?;
+                respond(self.series.assign(&assignments).map_err(regroup_error)?)
             }
             "choose_best" => {
                 let ChooseBestArgs { photo_id, best } = parse_args(command, args)?;
@@ -201,4 +236,18 @@ impl Api {
             _ => Err(unknown_command(command)),
         }
     }
+}
+
+/// The validated filter of `photo_facets` and `photo_groups`, if any.
+fn filter_args(command: &str, args: Value) -> Result<Option<PhotoQuery>, ApiError> {
+    let FacetsArgs { filter } = if args.is_null() {
+        FacetsArgs::default()
+    } else {
+        parse_args(command, args)?
+    };
+    if let Some(f) = &filter {
+        f.validate()
+            .map_err(|m| ApiError::new(ApiErrorCode::InvalidArguments, m))?;
+    }
+    Ok(filter)
 }

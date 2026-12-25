@@ -1,8 +1,9 @@
 <script lang="ts">
   import { t } from "../i18n";
-  import LoupeCull from "./LoupeCull.svelte";
+  import { fieldTakes } from "./compare-keys";
   import LoupeInfo from "./LoupeInfo.svelte";
   import LoupeToolbar from "./LoupeToolbar.svelte";
+  import LoupeTop from "./LoupeTop.svelte";
   import { LoupeZoom } from "./loupe-zoom.svelte";
   import SeriesRibbon from "./SeriesRibbon.svelte";
   import { SeriesStrip, stripPrefs } from "./series-strip.svelte";
@@ -13,6 +14,7 @@
     type CriticStatus,
     type PairView,
     type PhotoDetail,
+    type PhotoSummary,
   } from "../api";
   import { isPair, pairSetting, photoUrl, viewLabel } from "./pair-view.svelte";
   import type { LibraryStore } from "./store.svelte";
@@ -34,6 +36,9 @@
     libraryFolder?: string | null;
     /** Shows only the photos of a person (a face in the info panel). */
     onperson?: (personId: number) => void;
+    /** Shows a photo of the series that is not in the list: its series is
+     * stacked, or it is further down than what is loaded. */
+    onreveal?: (photo: PhotoSummary) => void;
   }
 
   let {
@@ -46,6 +51,7 @@
     autoAdvance = $bindable(false),
     libraryFolder = null,
     onperson,
+    onreveal,
   }: Props = $props();
 
   const zoom = new LoupeZoom();
@@ -87,10 +93,26 @@
   const rival = $derived(
     inSeries && stripPrefs.compareBest && photo ? strip.rival(photo.id) : null,
   );
-  const inList = (id: number) => store.photos.some((p) => p.id === id);
-  function openFromRibbon(id: number) {
-    const at = store.photos.findIndex((p) => p.id === id);
+  // What the ribbon can open: photos in the list, and those only stacking
+  // keeps out of it.
+  let matching = $state.raw<ReadonlySet<number>>(new Set());
+  $effect(() => {
+    const ids = strip.members.map((p) => p.id);
+    if (ids.length === 0) return;
+    let latest = true;
+    store
+      .matching(ids)
+      .then((found) => {
+        if (latest) matching = found;
+      })
+      .catch(() => {});
+    return () => (latest = false);
+  });
+  const inList = (id: number) => store.photos.findIndex((p) => p.id === id);
+  function openFromRibbon(member: PhotoSummary) {
+    const at = inList(member.id);
     if (at >= 0) onnavigate(at);
+    else onreveal?.(member);
   }
   function toggleCompare() {
     if (inSeries) stripPrefs.compareBest = !stripPrefs.compareBest;
@@ -147,6 +169,15 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (fieldTakes(e.target, e.key)) return;
+    if (e.key === " ") {
+      // Like Quick Look, and never a press of a focused button. Holding the
+      // key that opened the loupe does not close it.
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) onclose();
+      return;
+    }
     const actions: Record<string, () => void> = {
       ArrowRight: () => go(1),
       ArrowLeft: () => go(-1),
@@ -266,7 +297,7 @@
         members={strip.members}
         currentId={photo.id}
         bestId={strip.bestId}
-        reachable={inList}
+        reachable={(id) => matching.has(id) || inList(id) >= 0}
         onselect={openFromRibbon}
       />
     {/if}
@@ -285,9 +316,7 @@
       {onclose}
     />
 
-    {#if photo}
-      <LoupeCull {photo} {onflag} {onrate} bind:autoAdvance />
-    {/if}
+    <LoupeTop {photo} {onflag} {onrate} bind:autoAdvance onhome={onclose} />
   </div>
 
   {#if showInfo}

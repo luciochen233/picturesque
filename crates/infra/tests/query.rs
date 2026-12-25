@@ -705,6 +705,8 @@ fn leaf(
             .collect(),
         best: members[0],
         best_chosen: false,
+        likeliness: Some(0.75),
+        edited: members.len() == 3,
     }
 }
 

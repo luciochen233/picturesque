@@ -175,6 +175,8 @@
   <FileFields {form} />
 
   <SeriesFields
+    bind:grouping={form.grouping}
+    bind:tightness={form.tightness}
     bind:maxGap={form.maxGap}
     bind:maxDistance={form.maxDistance}
     bind:gpsJump={form.gpsJump}

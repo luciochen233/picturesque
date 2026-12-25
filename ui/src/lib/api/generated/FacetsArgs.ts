@@ -2,10 +2,11 @@
 import type { PhotoQuery } from "./PhotoQuery";
 
 /**
- * Arguments of `photo_facets`.
+ * Arguments of `photo_facets` and `photo_groups`.
  */
 export type FacetsArgs = { 
 /**
- * Count `total` and `days` among photos matching this filter.
+ * Only photos matching this filter (for `photo_facets`: `total`,
+ * `days` and the series counts).
  */
 filter?: PhotoQuery, };

@@ -1,12 +1,16 @@
 import type { PhotoSummary } from "../api";
+import { runOf, type GroupRun } from "./groups";
 import { neighbour, type Direction, type Layout } from "./layout";
+import { readonlySet } from "./readonly-set";
 import { nextToReview, type AdvanceApi } from "./series-advance";
-import { remapIndex, type Selection } from "./selection.svelte";
+import { remapIndex, type ClickKeys, type Selection } from "./selection.svelte";
 
 /** The timeline as the cursor reads it (the library store). */
 export interface CursorList {
   readonly photos: PhotoSummary[];
   readonly total: number;
+  /** The series in the timeline, when it shows them. */
+  readonly runs?: readonly GroupRun[] | null;
   ensureLoaded(index: number): Promise<void>;
 }
 
@@ -72,16 +76,92 @@ export class LibraryCursor {
     return index === undefined || !photo ? null : { index, photo };
   }
 
-  /** Opens the photo at `index` in the loupe. */
+  /** The targets once all of them are loaded; `null` when the selection
+   * was changed while waiting: the action was not meant for the new one. */
+  async loadedTargets(): Promise<number[] | null> {
+    const { edits } = this.selection;
+    const inLoupe = this.loupe !== null;
+    if (!this.areLoaded()) await this.list.ensureLoaded(this.lastTarget());
+    const same =
+      edits === this.selection.edits && inLoupe === (this.loupe !== null);
+    return same ? this.targets() : null;
+  }
+
+  private lastTarget(): number {
+    return this.targets().reduce((last, i) => Math.max(last, i), -1);
+  }
+
+  private areLoaded(): boolean {
+    return this.lastTarget() < this.list.photos.length;
+  }
+
+  /** Applies a decision to every target, also those not loaded yet, and
+   * then moves on when `next`. False when the selection was changed before
+   * they were loaded, and nothing was decided. */
+  async decide(
+    change: (targets: number[]) => Promise<unknown>,
+    next: boolean,
+  ): Promise<boolean> {
+    // Loaded targets are decided at once, before the next key.
+    const targets = this.areLoaded()
+      ? this.targets()
+      : await this.loadedTargets();
+    if (!targets) return false;
+    void change(targets);
+    if (next) void this.advance();
+    return true;
+  }
+
+  /** Selects every photo of the view, and loads the rest of them. */
+  async selectAll(): Promise<void> {
+    const { total } = this.list;
+    if (total === 0) return;
+    this.selection.selectAll(total);
+    const { edits } = this.selection;
+    await this.list.ensureLoaded(total - 1);
+    if (edits === this.selection.edits) this.selection.allLoaded();
+  }
+
+  /** Selects all photos of a run (a click on its header), loading them
+   * first: a refresh follows only loaded photos. */
+  async selectRun(run: GroupRun, keys: ClickKeys = {}): Promise<void> {
+    let last = run.start + run.group.count - 1;
+    if (last >= this.list.photos.length) {
+      await this.list.ensureLoaded(last);
+      const now = runOf(this.list.runs ?? null, run.group.series_id);
+      if (!now) return;
+      run = now;
+      last = run.start + run.group.count - 1;
+    }
+    this.selection.clickRange(run.start, last, keys);
+  }
+
+  /** Selects the photos of a series, or of `photoIds` when the timeline
+   * does not show the series together. */
+  async selectSeries(
+    seriesId: number | null,
+    photoIds: readonly number[],
+  ): Promise<void> {
+    const run = runOf(this.list.runs ?? null, seriesId);
+    if (run) return this.selectRun(run);
+    const ids = readonlySet(photoIds);
+    const found = this.list.photos.flatMap((p, i) => (ids.has(p.id) ? i : []));
+    if (found.length > 0) this.selection.set(found);
+  }
+
+  /** Opens the photo at `index` in the loupe. Several selected photos stay
+   * selected when it is one of them. */
   open(index: number): void {
-    this.selection.click(index);
+    if (this.selection.size > 1 && this.selection.has(index))
+      this.selection.focus = index;
+    else this.selection.click(index);
     this.loupe = index;
   }
 
   /** A refresh replaced the list: the selection and the loupe follow
    * their photos; the loupe closes when its photo left. */
   remap(before: PhotoSummary[], after: PhotoSummary[]): void {
-    this.selection.remap(before, after);
+    this.selection.remap(before, after, this.list.total);
     if (this.loupe === null) return;
     const to = remapIndex(before, after, this.loupe);
     if (to !== this.loupe) this.loupe = to;

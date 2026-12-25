@@ -87,6 +87,15 @@ pub(super) fn reject_delete_error(e: crate::reject_delete::RejectDeleteError) ->
     }
 }
 
+pub(super) fn regroup_error(e: crate::series::RegroupError) -> ApiError {
+    use crate::series::RegroupError;
+    match e {
+        RegroupError::Invalid(_) => ApiError::new(ApiErrorCode::InvalidArguments, e.to_string()),
+        RegroupError::NotFound(_) => ApiError::new(ApiErrorCode::NotFound, e.to_string()),
+        RegroupError::Catalog(e) => catalog_error(e),
+    }
+}
+
 pub(super) fn rejects_error(e: RejectsError) -> ApiError {
     match e {
         RejectsError::Invalid(_) => ApiError::new(ApiErrorCode::InvalidArguments, e.to_string()),

@@ -22,10 +22,12 @@ export interface ShortcutGroup {
 export const KEY_PLACEHOLDERS: Partial<Record<string, HelpKey>> = {
   key: "help.key.any",
   arrow: "help.key.arrow",
+  Space: "help.key.space",
 };
 
 /**
- * Every keyboard shortcut, as handled by LibraryView, Loupe and Compare.
+ * Every keyboard shortcut, as handled by library-keys, Loupe and
+ * compare-keys.
  * Keep in step with those handlers.
  */
 export const SHORTCUTS: ShortcutGroup[] = [
@@ -54,8 +56,9 @@ export const SHORTCUTS: ShortcutGroup[] = [
         action: "help.moving.moveThroughThePhotos",
       },
       { keys: ["Shift", "arrow"], action: "help.moving.extendTheSelection" },
+      { keys: ["Ctrl", "A"], action: "help.moving.selectAll" },
       { keys: ["Home"], action: "help.moving.firstPhotoEndLast" },
-      { keys: ["Enter"], action: "help.moving.openThePhotoIn" },
+      { keys: ["Space"], action: "help.moving.openThePhotoIn" },
       { keys: ["Esc"], action: "help.moving.clearTheSelection" },
       { keys: ["/"], action: "help.moving.searchPhotos" },
     ],
@@ -67,6 +70,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: ["C"], action: "help.series.compareTheSelectionOr" },
       { keys: ["B"], action: "help.series.makeThisTheBest" },
       { keys: ["A"], action: "help.series.rejectTheSuggestedRejects" },
+      { keys: ["M"], action: "help.series.merge" },
       { keys: ["S"], action: "help.series.split" },
       { keys: ["J"], action: "help.series.join" },
       { keys: ["Shift", "S"], action: "help.series.splitPose" },
@@ -81,7 +85,8 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: ["Z"], action: "help.loupe.zoomTo100" },
       { keys: ["I"], action: "help.loupe.showOrHideThe" },
       { keys: ["R"], action: "help.loupe.switchBetweenTheRaw" },
-      { keys: ["Esc"], action: "help.loupe.backToTheTimeline" },
+      { keys: ["V"], action: "help.loupe.compareWithTheBest" },
+      { keys: ["Space"], action: "help.loupe.backToTheTimeline" },
     ],
   },
   {
@@ -89,7 +94,11 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: "help.group.compare",
     items: [
       { keys: ["←", "→"], action: "help.compare.previousOrNextPhoto" },
-      { keys: ["L"], action: "help.compare.show2Or4" },
+      { keys: ["Home"], action: "help.compare.firstPhotoEndLast" },
+      { keys: ["Enter"], action: "help.compare.makeThisThePick" },
+      { keys: ["Space"], action: "help.compare.flipThrough" },
+      { keys: ["["], action: "help.compare.flipSlowerFaster" },
+      { keys: ["L"], action: "help.compare.sideBySideOrFour" },
       { keys: ["Z"], action: "help.compare.zoomAllPhotosTogether" },
       { keys: ["Shift", "arrow"], action: "help.compare.panWhileZoomed" },
       { keys: ["P", "X", "B"], action: "help.compare.pickRejectOrChoose" },

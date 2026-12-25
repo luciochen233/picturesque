@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PhotoSummary } from "../api";
-import { LEAF_COLORS, leafColor, opensLeaf, seriesLabel } from "./series-label";
+import {
+  hasLeaves,
+  LEAF_COLORS,
+  leafColor,
+  opensLeaf,
+  seriesLabel,
+} from "./series-label";
 
 function photo(over: Partial<PhotoSummary>): PhotoSummary {
   return {
@@ -41,6 +47,16 @@ describe("seriesLabel", () => {
     expect(seriesLabel(photo({ series_id: null }), true)).toBeNull();
     expect(seriesLabel(photo({ series_size: 1 }), true)).toBeNull();
     expect(seriesLabel(photo({ settings_tag: "" }), false)?.tag).toBeNull();
+  });
+});
+
+describe("hasLeaves", () => {
+  it.each([
+    ["several leaves", { series_size: 9, leaf_size: 4 }, true],
+    ["one leaf (smart grouping)", { series_size: 9, leaf_size: 9 }, false],
+    ["no series", { series_id: null, series_size: 0, leaf_size: 0 }, false],
+  ])("with %s", (_name, over, expected) => {
+    expect(hasLeaves(photo(over))).toBe(expected);
   });
 });
 

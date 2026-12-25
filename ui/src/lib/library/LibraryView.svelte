@@ -1,15 +1,13 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { t } from "../i18n";
   import * as api from "../api";
+  import ContextMenu from "../components/ContextMenu.svelte";
   import { AnalysisProgress } from "./analysis.svelte";
   import { SidecarProgress } from "./sidecars.svelte";
-  import { flagForKey } from "./keys";
   import { allPhotos } from "./suggestions";
   import Compare from "./Compare.svelte";
-  import ExportDialog from "./ExportDialog.svelte";
-  import FinishDialog from "../session/FinishDialog.svelte";
   import DarktableNote from "../session/DarktableNote.svelte";
-  import ClearDialog from "../session/ClearDialog.svelte";
   import Tour from "../tour/Tour.svelte";
   import { CULLING_TOUR } from "../tour/steps";
   import { Culling } from "./culling.svelte";
@@ -17,12 +15,19 @@
   import { Filters, persistentStorageOrNull } from "./filters.svelte";
   import type { Layout } from "./layout";
   import LibraryBar from "./LibraryBar.svelte";
+  import LibraryDialogs, { type Dialog } from "./LibraryDialogs.svelte";
   import LibraryEmpty from "./LibraryEmpty.svelte";
   import { LibraryCursor } from "./library-cursor.svelte";
+  import { followEvents } from "./library-events";
+  import { decide, libraryKey } from "./library-keys";
+  import { LibraryMenu } from "./library-menu.svelte";
   import { LibrarySearch } from "./library-search.svelte";
   import Loupe from "./Loupe.svelte";
+  import { Regroup } from "./regroup.svelte";
+  import RegroupNotice from "./RegroupNotice.svelte";
   import { Selection } from "./selection.svelte";
   import { SeriesActions } from "./series-actions.svelte";
+  import { Stacks } from "./stack";
   import { LibraryStore } from "./store.svelte";
   import Timeline from "./Timeline.svelte";
 
@@ -74,9 +79,8 @@
     canClear = false,
   }: Props = $props();
 
-  let finishing = $state(false);
-  let clearing = $state(false);
-  let exporting = $state(false);
+  /** The open dialog of the bar. */
+  let dialog = $state<Dialog | null>(null);
 
   const filters = new Filters(undefined, persistentStorageOrNull());
   const sidecars = new SidecarProgress(api);
@@ -86,20 +90,37 @@
     new LibrarySearch(api, store, (text) => t("library.matching", { text })),
   );
 
-  // Reload whenever the filters change; indices change, so selection resets.
-  let lastFilter: string | null = null;
+  /** The timeline shows what the filters say once this is done. */
+  let applied: Promise<void> = Promise.resolve();
+  let lastView: string | null = null;
+  let lastQuery: string | null = null;
+  // Reload whenever the filters change.
   $effect(() => {
     const query = filters.toQuery();
     const text = filters.search;
     const key = JSON.stringify([query, text]);
-    if (key === lastFilter) return;
-    const first = lastFilter === null;
-    lastFilter = key;
+    if (key === lastQuery) return;
+    lastQuery = key;
+    const view = JSON.stringify([{ ...query, expanded_series: null }, text]);
+    // Expanding or stacking one series keeps the place in the timeline.
+    if (view === lastView && !search.searching) {
+      applied = store.updateFilter(query);
+      return;
+    }
+    // Other photos: their places change, so the selection resets.
+    if (lastView !== null) selection.clear();
+    lastView = view;
     filters.save();
     search.text = text;
-    if (!first) selection.clear();
-    void search.apply(query, text);
+    applied = search.apply(query, text);
   });
+  const stacks = $derived(
+    new Stacks(filters, store, async () => {
+      // The effect above runs first.
+      await tick();
+      await applied;
+    }),
+  );
 
   /** Ids of the selected photos that are loaded. */
   const selectedIds = $derived(
@@ -108,13 +129,35 @@
       .filter((id): id is number => id !== undefined),
   );
 
-  let layout = $state<Layout>();
+  let layout = $state.raw<Layout>();
+  let firstVisible = 0;
   const cursor = $derived(
     new LibraryCursor(store, selection, api, persistentStorageOrNull()),
   );
   const culling = $derived(new Culling(api, store));
+  const regroup = $derived(
+    new Regroup(
+      api,
+      store,
+      selection,
+      cursor,
+      () => culling,
+      (ids) => filters.expand(ids),
+    ),
+  );
   const series = $derived(
-    new SeriesActions(api, store, selection, cursor, () => culling),
+    new SeriesActions(api, store, selection, cursor, () => ({
+      flagPhotos: (photos, flag) => culling.flagPhotos(photos, flag),
+      record: (step) => {
+        // Its Undo button would undo this step instead.
+        regroup.dismiss();
+        culling.record(step);
+      },
+      during: (work) => culling.during(work),
+    })),
+  );
+  const menu = $derived(
+    new LibraryMenu(api, store, selection, cursor, series, regroup),
   );
   // A refresh can drop decided photos (under a filter on decisions) or
   // reorder series: selection and loupe follow their photos.
@@ -126,16 +169,12 @@
   // auto-picked, rating) it also changes which photos match.
   $effect(() =>
     culling.subscribe(() => {
+      regroup.dismiss();
       const byDecision =
         filters.flags.length > 0 || filters.autoPicked || filters.minRating > 0;
       void (byDecision ? store.refresh() : store.refreshFacets());
     }),
   );
-
-  function decide(change: () => Promise<unknown>, next: boolean) {
-    void change();
-    if (next) void cursor.advance();
-  }
 
   /** Turns every auto-picked photo into a pick, as one undoable step. */
   async function acceptAutoPicks() {
@@ -147,105 +186,65 @@
     }
   }
 
-  /** Handles culling keys; returns whether the key was used. */
-  function cull(e: KeyboardEvent): boolean {
-    const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
-    if (mod && key === "z") {
-      void (e.shiftKey ? culling.redo() : culling.undo());
-      return true;
-    }
-    if (mod && key === "y") {
-      void culling.redo();
-      return true;
-    }
-    if (mod || e.altKey) return false;
-    const inLoupe = cursor.loupe !== null;
-    // Shift moves on after the decision; in the loupe, so does
-    // Auto-advance.
-    const next = e.shiftKey || (inLoupe && cursor.autoAdvance);
-    const flag = flagForKey(e.key, inLoupe ? "loupe" : "grid");
-    if (flag) {
-      const photos = cursor.targets();
-      decide(() => culling.flag(photos, flag), next);
-      return true;
-    }
-    if (/^[0-5]$/.test(e.key)) {
-      const photos = cursor.targets();
-      decide(() => culling.rate(photos, Number(e.key)), next);
-      return true;
-    }
-    return false;
+  async function toggleStack(seriesId: number, photoId: number) {
+    const at = await stacks.toggle(seriesId, photoId);
+    if (at !== null) selection.click(at);
   }
 
+  /** Goes to a photo of the series in the loupe that was not in the list. */
+  async function reveal(photo: api.PhotoSummary) {
+    const from = cursor.loupe;
+    if (from === null) return;
+    const shown = store.photos[from]?.id;
+    const at = await stacks.reveal(photo);
+    // Meanwhile the loupe may have been closed, or moved on.
+    if (at === null || cursor.loupe === null) return;
+    if (store.photos[cursor.loupe]?.id !== shown) return;
+    cursor.loupe = at;
+    selection.click(at);
+  }
+
+  /** Exports, once every selected photo is loaded and so known by id. */
+  async function openExport() {
+    if (await cursor.loadedTargets()) dialog = "export";
+    else culling.error = t("library.selectionChanged");
+  }
+
+  /** The keys are for a dialog above the library. */
+  const inDialog = () =>
+    [...document.querySelectorAll("[role=dialog][aria-modal=true]")].some(
+      (d) => !d.matches("[data-testid=loupe]"),
+    );
+
   function onkeydown(e: KeyboardEvent) {
-    const target = e.target instanceof Element ? e.target : null;
-    if (
-      e.defaultPrevented ||
-      target?.closest("input, select, textarea, [contenteditable]")
-    )
-      return;
-    // The library is hidden while the Import tab is shown; the compare
-    // view handles its own keys.
-    if (
-      !section?.offsetParent ||
-      series.compare ||
-      exporting ||
-      finishing ||
-      clearing
-    )
-      return;
-    const inLoupe = cursor.loupe !== null;
-    if (e.key === "/" && !inLoupe) {
-      e.preventDefault();
-      searchInput?.focus();
-      return;
-    }
-    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-    let used = cull(e) || (plain && series.key(e.key, e.shiftKey));
-    if (!used && !inLoupe) {
-      if (e.key === "Enter" && selection.focus !== null) {
-        cursor.open(selection.focus);
-        used = true;
-      } else {
-        used = cursor.navigate(e.key, e.shiftKey, layout);
-      }
-    }
+    // The library is hidden while the Import tab is shown.
+    if (e.defaultPrevented || !section?.offsetParent || inDialog()) return;
+    const used = libraryKey(e, {
+      cursor,
+      selection,
+      culling,
+      series,
+      regroup,
+      layout,
+      firstVisible,
+      focusSearch: () => searchInput?.focus(),
+    });
     if (used) e.preventDefault();
   }
 
   let section: HTMLElement | undefined = $state();
-
-  /** While importing, new photos show up at most this often. */
-  const LIVE_REFRESH_MS = 1500;
-  let lastImported: number | null = null;
-  let liveTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function photosImported() {
-    if (liveTimer) return;
-    liveTimer = setTimeout(() => {
-      liveTimer = undefined;
-      void (store.total === 0 ? store.load() : store.refresh());
-    }, LIVE_REFRESH_MS);
-  }
 
   $effect(() => {
     // Loading and following events is idempotent, so a shared progress
     // can be followed here too.
     void analysis.load();
     void sidecars.load();
-    const unsubscribe = api.onAppEvent((event) => {
-      if (event.type === "pipeline_progress") {
-        if (event.imported !== lastImported) photosImported();
-        lastImported = event.imported;
-      } else if (event.type === "series_changed") void store.refresh();
-      analysis.handle(event);
-      sidecars.handle(event);
+    return followEvents({
+      onAppEvent: api.onAppEvent,
+      imported: () => void (store.total === 0 ? store.load() : store.refresh()),
+      regrouped: () => void store.refresh(),
+      progress: [analysis, sidecars],
     });
-    return () => {
-      unsubscribe();
-      clearTimeout(liveTimer);
-    };
   });
 </script>
 
@@ -266,6 +265,7 @@
       {selection}
       {culling}
       {series}
+      {regroup}
       {sidecars}
       {analysis}
       {selectedIds}
@@ -274,9 +274,9 @@
       {canClear}
       bind:showFilters
       bind:searchInput
-      onexport={() => (exporting = true)}
-      onfinish={() => (finishing = true)}
-      onclear={() => (clearing = true)}
+      onexport={() => void openExport()}
+      onfinish={() => (dialog = "finish")}
+      onclear={() => (dialog = "clear")}
       {onsettings}
     />
     <div class="body">
@@ -310,52 +310,47 @@
             {selection}
             onopen={(i) => cursor.open(i)}
             onlayout={(l) => (layout = l)}
-            onvisible={(ids) => analysis.visible(ids)}
+            onvisible={(ids, first) => {
+              firstVisible = first;
+              analysis.visible(ids);
+            }}
             stacked={filters.stacked}
             expanded={filters.expanded}
-            onstack={(id) => filters.toggleExpanded(id)}
+            onstack={(id, photo) => void toggleStack(id, photo)}
             showQuality={filters.sort === "quality_desc"}
+            onselectrun={(run, keys) => void cursor.selectRun(run, keys)}
+            oncompare={(id) => void series.compareSeries(id)}
+            onsplit={(id) => void regroup.split(id)}
+            onmenu={(target, at) => void menu.show(target, at)}
           />
         {/if}
+        <RegroupNotice
+          notice={regroup.notice}
+          error={regroup.error}
+          working={regroup.working}
+          onundo={() => void culling.undo()}
+          onclose={() => regroup.dismiss()}
+        />
       </div>
     </div>
-    {#if tour && store.total > 0 && cursor.loupe === null && !series.compare && !exporting}
+    {#if tour && store.total > 0 && cursor.loupe === null && !series.compare && !dialog}
       <Tour steps={CULLING_TOUR} onend={() => ontourend?.()} />
     {/if}
-    {#if clearing && folder}
-      <ClearDialog
-        {folder}
-        onclose={() => (clearing = false)}
-        oncleared={() => void store.refresh()}
-      />
-    {/if}
-    {#if finishing}
-      <FinishDialog
-        {autoLabel}
-        onclose={() => (finishing = false)}
-        onexport={() => (exporting = true)}
-        {onnextfolder}
-      />
-    {/if}
-    {#if exporting}
-      <ExportDialog
-        view={filters.search
-          ? { photo_ids: store.photos.map((p) => p.id) }
-          : filters.toQuery()}
-        viewCount={store.total}
-        selected={selectedIds}
-        picks={store.facets.flags.find((f) => f.flag === "pick")?.count ?? 0}
-        autoPicked={store.facets.auto_picked}
-        notRejected={store.facets.flags
-          .filter((f) => f.flag !== "reject")
-          .reduce((n, f) => n + f.count, 0)}
-        {inFolder}
-        onclose={() => (exporting = false)}
-      />
-    {/if}
+    <LibraryDialogs
+      bind:open={dialog}
+      {store}
+      facets={store.facets}
+      {filters}
+      {selectedIds}
+      {inFolder}
+      {folder}
+      {autoLabel}
+      {onnextfolder}
+    />
     {#if series.compare}
       <Compare
         ids={series.compare.ids}
+        pickId={series.compare.pickId}
         activeId={series.compare.activeId}
         scores={series.compare.scores}
         {culling}
@@ -376,19 +371,27 @@
           filters.person = id;
           cursor.loupe = null;
         }}
-        onflag={(flag) => {
-          const photos = cursor.targets();
-          decide(() => culling.flag(photos, flag), cursor.autoAdvance);
-        }}
-        onrate={(rating) => {
-          const photos = cursor.targets();
-          decide(() => culling.rate(photos, rating), cursor.autoAdvance);
-        }}
+        onreveal={(photo) => void reveal(photo)}
+        onflag={(flag) =>
+          void decide(
+            { cursor, culling },
+            (photos) => culling.flag(photos, flag),
+            cursor.autoAdvance,
+          )}
+        onrate={(rating) =>
+          void decide(
+            { cursor, culling },
+            (photos) => culling.rate(photos, rating),
+            cursor.autoAdvance,
+          )}
         bind:autoAdvance={cursor.autoAdvance}
       />
     {/if}
   {/if}
 </section>
+{#if menu.open}
+  <ContextMenu {...menu.open} onclose={() => menu.close()} />
+{/if}
 
 <style>
   .library {
@@ -413,6 +416,7 @@
   }
 
   .grid {
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;

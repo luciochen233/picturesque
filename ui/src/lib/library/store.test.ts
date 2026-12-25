@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PhotoFacets, PhotoPage, PhotoSummary } from "../api";
+import type { PhotoFacets, PhotoGroup, PhotoPage, PhotoSummary } from "../api";
 import { LibraryStore, type LibraryApi } from "./store.svelte";
 
 function photo(id: number, city: string | null = null): PhotoSummary {
@@ -53,6 +53,19 @@ function facets(total: number): PhotoFacets {
   };
 }
 
+/** A run of `count` photos of series `id` on the facets' only day. */
+function group(id: number | null, count: number): PhotoGroup {
+  return {
+    series_id: id,
+    day: "2026-10-12",
+    count,
+    size: count,
+    likeliness: 0.9,
+    edited: false,
+    start: null,
+  };
+}
+
 /** A backend with `total` photos served in pages. */
 function backend(
   total: number,
@@ -60,6 +73,7 @@ function backend(
 ): LibraryApi {
   return {
     photoFacets: vi.fn().mockResolvedValue(facets(total)),
+    photoGroups: vi.fn().mockResolvedValue([group(1, total)]),
     queryPhotos: vi.fn(async (q): Promise<PhotoPage> => {
       const start = q.cursor ? Number(q.cursor) : 0;
       const end = Math.min(total, start + (q.limit ?? 200));
@@ -206,6 +220,7 @@ describe("LibraryStore", () => {
   it("reports errors", async () => {
     const store = new LibraryStore({
       photoFacets: vi.fn().mockRejectedValue(new Error("catalog unavailable")),
+      photoGroups: vi.fn().mockRejectedValue(new Error("catalog unavailable")),
       queryPhotos: vi.fn(),
     });
 
@@ -228,5 +243,176 @@ describe("LibraryStore filters", () => {
       .calls) {
       expect(q.flags).toEqual(["pick"]);
     }
+  });
+});
+
+describe("LibraryStore series", () => {
+  const starts = (store: LibraryStore) =>
+    store.runs?.map((r) => [r.group.series_id, r.start]) ?? null;
+
+  it("loads the series with the same filter as the photos", async () => {
+    const api = backend(5);
+    vi.mocked(api.photoGroups).mockResolvedValue([group(1, 3), group(4, 2)]);
+    const store = new LibraryStore(api);
+
+    await store.setFilter({ flags: ["pick"], sort: "captured_asc" });
+
+    expect(api.photoGroups).toHaveBeenCalledWith({
+      flags: ["pick"],
+      sort: "captured_asc",
+    });
+    expect(starts(store)).toEqual([
+      [1, 0],
+      [4, 3],
+    ]);
+  });
+
+  it.each(["imported_desc", "quality_desc"] as const)(
+    "has none when sorted by %s",
+    async (sort) => {
+      const api = backend(5);
+      const store = new LibraryStore(api);
+      await store.setFilter({ sort });
+      await store.refresh();
+      await store.refreshFacets();
+      expect(api.photoGroups).not.toHaveBeenCalled();
+      expect(store.runs).toBeNull();
+    },
+  );
+
+  it("has none for search results", async () => {
+    const api = backend(5);
+    const store = new LibraryStore(api);
+    await store.load();
+    await store.setFilter({}, { ids: [2, 5], label: "Matching" });
+    await store.refreshFacets();
+    expect(api.photoGroups).toHaveBeenCalledTimes(1);
+    expect(store.runs).toBeNull();
+  });
+
+  it("shows the photos without series when they cannot be loaded", async () => {
+    const api = backend(5);
+    vi.mocked(api.photoGroups).mockRejectedValue(new Error("busy"));
+    const store = new LibraryStore(api);
+
+    await store.load();
+
+    expect(store.error).toBeNull();
+    expect(store.photos).toHaveLength(5);
+    expect(store.runs).toBeNull();
+  });
+
+  it("waits for counts that agree before it uses the series", async () => {
+    const api = backend(5);
+    vi.mocked(api.photoGroups).mockResolvedValue([group(1, 4)]);
+    const store = new LibraryStore(api);
+    await store.load();
+    expect(store.runs).toBeNull();
+
+    vi.mocked(api.photoGroups).mockResolvedValue([group(1, 4), group(null, 1)]);
+    await store.refresh();
+    expect(store.runs).toHaveLength(2);
+  });
+
+  it("follows the counts after decisions, keeping the series on failure", async () => {
+    const api = backend(5);
+    const store = new LibraryStore(api);
+    await store.load();
+
+    vi.mocked(api.photoGroups).mockResolvedValue([group(1, 2), group(3, 3)]);
+    await store.refreshFacets();
+    expect(store.runs).toHaveLength(2);
+
+    vi.mocked(api.photoGroups).mockRejectedValue(new Error("busy"));
+    await store.refreshFacets();
+    expect(store.runs).toHaveLength(2);
+  });
+});
+
+describe("LibraryStore stacking", () => {
+  it("expands a series in place, telling where photos went", async () => {
+    const api = backend(400);
+    const store = new LibraryStore(api);
+    await store.setFilter({ collapse_series: true });
+    await store.ensureLoaded(399);
+    const moved = vi.fn();
+    store.onreorder = moved;
+    await store.updateFilter({ collapse_series: true, expanded_series: [3] });
+    expect(moved).toHaveBeenCalledTimes(1);
+    expect(store.photos).toHaveLength(400);
+    expect(api.photoGroups).toHaveBeenLastCalledWith({
+      collapse_series: true,
+      expanded_series: [3],
+    });
+  });
+
+  it("knows which photos only stacking hides", async () => {
+    const api = backend(3);
+    const store = new LibraryStore(api);
+    await store.setFilter({
+      flags: ["pick"],
+      collapse_series: true,
+      expanded_series: [3],
+    });
+    vi.mocked(api.queryPhotos).mockResolvedValueOnce({
+      photos: [photo(2)],
+    } as PhotoPage);
+    expect(await store.matching([1, 2])).toEqual(new Set([2]));
+    expect(api.queryPhotos).toHaveBeenLastCalledWith({
+      flags: ["pick"],
+      photo_ids: [1, 2],
+      limit: 2,
+    });
+  });
+
+  it("asks only for photos a search found", async () => {
+    const api = backend(3);
+    const store = new LibraryStore(api);
+    await store.setFilter({}, { ids: [2, 3], label: "x" });
+    await store.matching([1, 2]);
+    expect(api.queryPhotos).toHaveBeenLastCalledWith(
+      expect.objectContaining({ photo_ids: [2] }),
+    );
+    expect(await store.matching([1])).toEqual(new Set());
+  });
+});
+
+describe("LibraryStore loading and reloading at once", () => {
+  it("loads the rest in large pages", async () => {
+    const api = backend(5000);
+    const store = new LibraryStore(api);
+    await store.load();
+    await store.ensureLoaded(4999);
+
+    expect(store.photos).toHaveLength(5000);
+    expect(vi.mocked(api.queryPhotos).mock.calls.length).toBeLessThan(10);
+  });
+
+  it("keeps loading when the list is reloaded meanwhile", async () => {
+    const api = backend(1000);
+    const store = new LibraryStore(api);
+    await store.load();
+
+    const loaded = store.ensureLoaded(999);
+    const refreshed = store.refresh();
+    await Promise.all([loaded, refreshed]);
+
+    // Every photo once, in order: no page of the old list in the new one.
+    expect(store.photos.map((p) => p.id)).toEqual(
+      Array.from({ length: 1000 }, (_, i) => i + 1),
+    );
+  });
+
+  it("finishes a refresh only when a newer one is done", async () => {
+    const api = backend(3);
+    const store = new LibraryStore(api);
+    await store.load();
+
+    const first = store.refresh();
+    vi.mocked(api.photoFacets).mockResolvedValue(facets(7));
+    void store.refresh();
+    await first;
+
+    expect(store.total).toBe(7);
   });
 });

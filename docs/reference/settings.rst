@@ -81,25 +81,34 @@ Existing sidecars are always updated where they are.
 
 When photos form a series (:doc:`/features/series`).
 
-:Type: object with ``max_distance``, ``group_gap_seconds``,
-   ``gps_jump_m``, ``pose_max_deg``, ``view_max_yaw_deg`` and the unused
-   ``max_gap_seconds``
-:Default: ``{ "max_gap_seconds": 30, "max_distance": 16,
-   "group_gap_seconds": 600, "gps_jump_m": 200, "pose_max_deg": 25,
-   "view_max_yaw_deg": 30 }``
-:Values: ``group_gap_seconds``: the longest pause between consecutive
-   photos of a series (time group), 1–86400; a longer gap starts a new
-   series. ``gps_jump_m``: the distance in metres between two photos with
-   GPS that starts a new series, 10–100000. ``max_distance``: the most
-   perceptual-hash bits two photos of one view angle may differ, 0–32;
-   lower is stricter (:doc:`similarity`). ``pose_max_deg``: the largest
-   mean joint-angle difference, in degrees, for two people to share a
-   pose, 1–90. ``view_max_yaw_deg``: the largest head-turn gap, in
-   degrees, inside one view angle, 1–90. ``max_gap_seconds`` stays in
-   saved settings but is ignored.
+:Type: object with ``grouping``, ``tightness``, ``group_gap_seconds``,
+   ``gps_jump_m``, ``max_distance``, ``pose_max_deg``,
+   ``view_max_yaw_deg`` and the unused ``max_gap_seconds``
+:Default: ``{ "grouping": "smart", "tightness": 50, "max_gap_seconds": 30,
+   "max_distance": 16, "group_gap_seconds": 600, "gps_jump_m": 200,
+   "pose_max_deg": 25, "view_max_yaw_deg": 30 }``
+:Values for both ways of grouping: ``grouping``: ``smart`` (from the
+   shooting rhythm and what the photos show) or ``pause`` (a new series
+   after a fixed pause, then split by subject, pose, view and camera
+   settings). ``group_gap_seconds``: a pause longer than this always starts
+   a new series, 1–86400. ``gps_jump_m``: the distance in metres between
+   two photos with GPS that starts a new series, 10–100000.
+:Only for ``smart``: ``tightness``: how readily a new series starts, 0
+   (fewer, larger series) to 100 (more, smaller series).
+:Only for ``pause``: ``max_distance``: the most perceptual-hash bits two
+   photos of one view angle may differ, 0–32; lower is stricter
+   (:doc:`similarity`). ``pose_max_deg``: the largest mean joint-angle
+   difference, in degrees, for two people to share a pose, 1–90.
+   ``view_max_yaw_deg``: the largest head-turn gap, in degrees, inside one
+   view angle, 1–90.
 
-Changing it regroups series immediately. See :ref:`features-series-hierarchy`
-and :doc:`ADR-0019 </architecture/decisions/0019-hierarchical-series>`.
+``max_gap_seconds`` stays in saved settings but is ignored. Settings saved
+before ``grouping`` existed use ``smart``.
+
+Changing it regroups series immediately; series merged or split by hand
+stay. See :ref:`features-series`,
+:doc:`ADR-0019 </architecture/decisions/0019-hierarchical-series>` and
+:doc:`ADR-0023 </architecture/decisions/0023-smart-series>`.
 
 .. _reference-settings-ranking:
 

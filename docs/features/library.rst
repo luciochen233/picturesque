@@ -15,7 +15,9 @@ copied.
 Tiles
 -----
 
-Each tile shows the whole photo (never cropped), with:
+The photos of a :doc:`series </features/series>` sit together on a card of
+their own (:ref:`features-library-cards`). Each tile shows the whole photo
+(never cropped), with:
 
 - **RAW** when the photo has a RAW file. For a RAW+JPEG pair the tile
   shows the camera's JPEG, or the RAW if
@@ -24,10 +26,68 @@ Each tile shows the whole photo (never cropped), with:
 - a green check mark for picks and a red cross for rejects (rejected
   photos are dimmed and greyed),
 - its star rating,
-- a green border and a star on the best photo of a series; the photos of a
-  series are framed together (:ref:`features-series`).
+- a gold border and a **★ Best** label on the best photo of a series
+  (:ref:`features-series`).
 
 Hover a tile for its file name, capture time, camera and place.
+
+.. _features-library-cards:
+
+Series cards
+------------
+
+Every series with two or more photos in view starts on its own line and has
+a card around all of its photos, with clear space before the next one.
+Photos in no series flow on together between the cards. The header of a card
+shows:
+
+- how many photos the series has, for example *Series · 9 photos*, or
+  *Series · 4 of 9 photos* when a filter hides some of them, and when it
+  starts;
+- its **likeliness**: how surely the photos belong together, as a bar, a
+  percentage and a word. *Very likely* is 80% or more, *Likely* 60% or more,
+  and *Unsure* less (:ref:`features-series-likeliness`);
+- **Grouped by you** when you merged or split it;
+- **Compare** (:doc:`/features/compare`), **Split in two**, and **…** for
+  everything else.
+
+Click the header to select all photos of the series. Ctrl+click (⌘+click on
+macOS) adds or removes the series, and Shift+click selects up to it.
+
+Cards are shown when the timeline is sorted by capture time. For the other
+orders and for search results, the photos follow each other and those of a
+series are framed.
+
+.. _features-library-regroup:
+
+Merging and splitting series
+----------------------------
+
+- **Merge:** select photos of two or more series, or single photos, and
+  press **M** or click **Merge into one series** above the timeline. The
+  whole series are merged, not only the selected photos.
+- **Split:** click **Split in two** in the header of a series. It is split
+  where its photos differ most.
+
+**Right-click** a photo or the header of a series for these and more:
+compare, preview, split before this photo, merge with the previous or next
+series, make this the best photo, and back to automatic grouping. The arrow
+keys, Enter and Esc work in the menu.
+
+A message then says what happened and which photo is the best of each new
+series, with an **Undo** button. Undo and redo also cover merging and
+splitting, in order with your picks, rejects and ratings. How the grouping
+itself works is described in :ref:`features-series-correcting`.
+
+.. _features-library-stacks:
+
+Stacked series
+--------------
+
+**Stack series** above the timeline shows only the best photo of each
+series, with the number of photos in the stack on its tile. Click that
+number to show all photos of the series on a card of its own, and **Stack**
+in the header of the card to put them away again.
 
 Selecting photos
 ----------------
@@ -39,6 +99,8 @@ Selecting photos
      - Selection
    * - Click
      - Only that photo.
+   * - Click the header of a series
+     - All photos of that series.
    * - Shift+click
      - Every photo from the last clicked one to this one, across days.
    * - Ctrl+click (⌘+click on macOS)
@@ -46,6 +108,11 @@ Selecting photos
    * - The round checkbox on a tile (shown on hover, and on every tile
        while several are selected)
      - Adds or removes that photo, without a modifier key.
+   * - Ctrl+A (⌘+A on macOS)
+     - Every photo in view: all that match the filters, also those further
+       down that are not loaded yet.
+   * - Esc
+     - Clears the selection.
 
 With two or more photos selected, **Compare** (or **C**) shows them side
 by side (:doc:`/features/compare`).
@@ -63,9 +130,12 @@ left.
 Loupe
 -----
 
-Double-click a photo, or press **Enter** on the selected one, to view it
-full screen. The photo is fitted to the window; zoom to 100% to check
-focus.
+Double-click a photo, or press **Space** or **Enter** on the selected one,
+to view it full screen. With nothing selected, Space opens the first photo
+on screen. The photo is fitted to the window; zoom to 100% to check focus.
+
+**Home**, at the top left, leads back to the timeline, and so do Space and
+Esc.
 
 .. list-table::
    :header-rows: 1
@@ -85,6 +155,10 @@ focus.
      - Pick, reject, unflag, rate (:ref:`features-library-culling`)
    * - Shift+P, Shift+X, Shift+U
      - Decide, then show the next photo
+   * - V
+     - Show the best photo of the series beside this one
+   * - Space
+     - Close the loupe
    * - Esc
      - Leave 100% zoom, then close the loupe
 
@@ -107,9 +181,10 @@ timeline.
 For a photo in a :doc:`series </features/series>`, a **ribbon** along the
 bottom shows every photo of the series in capture order, with the shown one
 outlined, the best marked *Best*, picks ticked and rejects dimmed, and
-"3 of 7" saying where you are. Click a frame to open that photo (frames of
-photos hidden by a filter or by stacked series are greyed out and cannot be
-opened from here). **Compare with best** (or **V**) shows the series' best
+"3 of 7" saying where you are. Click a frame to open that photo. When the
+series is stacked, this also shows all of its photos in the timeline. Frames
+of photos hidden by a filter are greyed out and cannot be opened from here.
+**Compare with best** (or **V**) shows the series' best
 photo beside the shown one, so the two can be judged at once; when the shown
 photo is the best, the runner-up is shown, labelled *Runner-up*. The switch
 is kept while the app is open and is off at first. The second photo uses the
@@ -210,7 +285,7 @@ undoes it. Turn the suggestions off with
 
 Decisions are saved immediately. **Undo** and **Redo** (the two arrow
 buttons at the right of the toolbar, or Ctrl+Z / Ctrl+Shift+Z) step back and forward through the
-last 200 changes; undoing restores each photo's previous flag and rating,
+last 200 changes, including merged and split series; undoing restores each photo's previous flag and rating,
 even when a change covered photos that had different ones.
 
 Filters

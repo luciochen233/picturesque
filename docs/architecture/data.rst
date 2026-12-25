@@ -96,7 +96,14 @@ task that introduces them. The rest is in the schema today
    subject, pose, view, camera settings); ``series_member`` also stores the
    leaf, pose, view, settings tag, group start and subject, ``series_edit``
    is keyed by ``(photo_id, level)`` with level ``group`` or ``pose``, and
-   pose results live in ``analysis`` as analyzer ``pose`` v1.
+   pose results live in ``analysis`` as analyzer ``pose`` v1. Members also
+   carry the series' ``likeliness`` and whether it was ``edited`` by hand.
+
+``series_assignment``
+   Photos the user merged or split into series of their own
+   (:doc:`ADR-0023 </architecture/decisions/0023-smart-series>`): photos
+   with the same ``group_key`` are one series, whatever the automatic
+   grouping says. Kept when series are recomputed.
 
 ``person`` / ``person_face`` / ``person_scan``
    People across the library
@@ -264,6 +271,12 @@ how many have run. Each migration runs in its own transaction.
      - ``photo_score.reject_reason`` (``blurred`` or ``duplicate``,
        nullable; written with the series scores;
        :ref:`features-library-suggested-rejects`)
+   * - 28
+     - ``0028_manual_series.sql``
+     - ``series_assignment`` (``photo_id`` primary key, ``group_key``;
+       deleted with its photo) and ``series_member.likeliness`` /
+       ``edited``
+       (:doc:`ADR-0023 </architecture/decisions/0023-smart-series>`)
 
 Conventions:
 

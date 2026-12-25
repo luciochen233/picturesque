@@ -285,7 +285,7 @@ const QUALITY_SQL: &str = "(SELECT ps.score FROM photo_score ps WHERE ps.photo_i
 #[derive(Debug, PartialEq)]
 enum Cursor {
     /// Series order: the time group's start (`None` when undated) and the
-    /// photo's position key within it (`LEAF_KEY`).
+    /// photo's position key (`LEAF_KEY_SQL`).
     Series {
         start: Option<String>,
         key: String,
@@ -378,13 +378,26 @@ impl Cursor {
                             Value::Text(key.clone()),
                         ],
                     ),
-                    // Undated photos: by id in the direction of the sort.
-                    None => (
-                        format!("({g} IS NULL AND p.id {cmp} ?)"),
-                        vec![Value::Integer(key.parse().map_err(|_| {
-                            CatalogError::Storage("invalid cursor".into())
-                        })?)],
-                    ),
+                    // Undated photos: by series (or id) in the direction
+                    // of the sort.
+                    None => {
+                        let run: i64 = key
+                            .split('|')
+                            .next()
+                            .and_then(|run| run.parse().ok())
+                            .ok_or_else(|| CatalogError::Storage("invalid cursor".into()))?;
+                        (
+                            format!(
+                                "({g} IS NULL AND ({RUN_SQL} {cmp} ? \
+                                  OR ({RUN_SQL} = ? AND {LEAF_KEY_SQL} > ?)))"
+                            ),
+                            vec![
+                                Value::Integer(run),
+                                Value::Integer(run),
+                                Value::Text(key.clone()),
+                            ],
+                        )
+                    }
                 }
             }
             _ => {
@@ -402,13 +415,13 @@ fn order_by(sort: PhotoSort) -> String {
         PhotoSort::CapturedDesc => {
             format!(
                 "{GROUP_START_SQL} IS NULL, {GROUP_START_SQL} DESC, \
-                 CASE WHEN {GROUP_START_SQL} IS NULL THEN -p.id ELSE 0 END, {LEAF_KEY_SQL} ASC"
+                 CASE WHEN {GROUP_START_SQL} IS NULL THEN -{RUN_SQL} ELSE 0 END, {LEAF_KEY_SQL} ASC"
             )
         }
         PhotoSort::CapturedAsc => {
             format!(
                 "{GROUP_START_SQL} IS NULL, {GROUP_START_SQL} ASC, \
-                 CASE WHEN {GROUP_START_SQL} IS NULL THEN p.id ELSE 0 END, {LEAF_KEY_SQL} ASC"
+                 CASE WHEN {GROUP_START_SQL} IS NULL THEN {RUN_SQL} ELSE 0 END, {LEAF_KEY_SQL} ASC"
             )
         }
         PhotoSort::ImportedDesc => "p.id DESC".into(),
@@ -418,20 +431,25 @@ fn order_by(sort: PhotoSort) -> String {
 
 /// Where a photo's time group starts (the photo's own time without a series);
 /// the timeline's day sections are counted by it too.
-const GROUP_START_SQL: &str = "coalesce(sm.group_start, p.captured_local)";
+pub(super) const GROUP_START_SQL: &str = "coalesce(sm.group_start, p.captured_local)";
+
+/// The photos that stay together in the timeline: a series, or a photo
+/// without one (a series' id is the id of one of its photos).
+pub(super) const RUN_SQL: &str = "coalesce(sm.series_id, p.id)";
 
 /// Position of a photo inside its time group, as text that sorts like the
 /// hierarchy: subject (people, animals, other), pose, view, camera
-/// settings, then capture time. Photos without a series form a group of
-/// their own.
-const LEAF_KEY_SQL: &str = "printf('%020d|%d|%05d|%05d|%s|%s|%020d',
+/// settings, then capture time (undated photos last). Photos without a
+/// series form a group of their own. The space after the capture time
+/// sorts before the `.` of a fraction, so a whole second comes first.
+const LEAF_KEY_SQL: &str = "printf('%020d|%d|%05d|%05d|%s|%s %020d',
     coalesce(sm.series_id, p.id),
     CASE sm.subject WHEN 'person' THEN 0 WHEN 'animal' THEN 1 ELSE 2 END,
     coalesce(sm.pose, 0), coalesce(sm.view, 1), coalesce(sm.settings_tag, ''),
-    coalesce(p.captured_local, ''), p.id)";
+    coalesce(p.captured_local, '~'), p.id)";
 
 /// `FROM` plus the series membership, for ordering by series.
-const PAGE_FROM: &str = "FROM photo p LEFT JOIN decision d ON d.photo_id = p.id
+pub(super) const PAGE_FROM: &str = "FROM photo p LEFT JOIN decision d ON d.photo_id = p.id
     LEFT JOIN series_member sm ON sm.photo_id = p.id";
 
 pub(super) const FROM: &str = "FROM photo p LEFT JOIN decision d ON d.photo_id = p.id";
@@ -488,8 +506,7 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
                 EXISTS (SELECT 1 FROM asset a WHERE a.photo_id = p.id AND a.role = 'image'),
                 sm.leaf_id, (SELECT count(*) FROM series_member z WHERE z.leaf_id = sm.leaf_id),
                 sm.subject, sm.pose, sm.view, sm.settings_tag,
-                {GROUP_START_SQL},
-                CASE WHEN {GROUP_START_SQL} IS NULL THEN CAST(p.id AS TEXT) ELSE {LEAF_KEY_SQL} END,
+                {GROUP_START_SQL}, {LEAF_KEY_SQL},
                 CASE WHEN coalesce(d.flag, 'unflagged') = 'unflagged'
                      AND NOT EXISTS (SELECT 1 FROM series_member b
                                      JOIN decision bd ON bd.photo_id = b.photo_id
@@ -907,11 +924,11 @@ mod tests {
         for c in [
             Cursor::Series {
                 start: Some("2026-10-12T14:30:05.25".into()),
-                key: "00000000000000000007|0|00001|00001|45mm f/4 1/250|2026-10-12T14:30:05.25|00000000000000000007".into(),
+                key: "00000000000000000007|0|00001|00001|45mm f/4 1/250|2026-10-12T14:30:05.25 00000000000000000007".into(),
             },
             Cursor::Series {
                 start: None,
-                key: "3".into(),
+                key: "00000000000000000003|2|00000|00001||~ 00000000000000000003".into(),
             },
             Cursor::Imported { id: 9 },
             Cursor::Scored {

@@ -95,16 +95,12 @@
 
 <style>
   .toolbar {
-    position: absolute;
-    bottom: calc(1rem + var(--ribbon-height));
-    left: 50%;
-    transform: translateX(-50%);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
     padding: 0.35rem 0.5rem;
-    width: max-content;
-    max-width: calc(100% - 2rem);
+    min-width: 0;
     white-space: nowrap;
     background: rgb(30 30 28 / 0.85);
     border-radius: 10px;
@@ -120,11 +116,6 @@
 
   .toolbar button[aria-pressed="true"] {
     background: #3a3a36;
-  }
-
-  .toolbar.cull {
-    top: 1rem;
-    bottom: auto;
   }
 
   .cull .pick[aria-pressed="true"] {

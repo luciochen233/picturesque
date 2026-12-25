@@ -216,7 +216,10 @@ Pose and subject
 
 (:doc:`ADR-0019 </architecture/decisions/0019-hierarchical-series>`)
 
-Series use two more analyses (:ref:`features-series-hierarchy`):
+With series grouped by a fixed pause, two more analyses split them further
+(:ref:`features-series-hierarchy`); smart series
+(:doc:`ADR-0023 </architecture/decisions/0023-smart-series>`) do not use
+poses:
 
 - **Pose.** Once the RTMO-s body7 model is downloaded, background analysis
   also runs it on every photo. It finds the people and their 17 body

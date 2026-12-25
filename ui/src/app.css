@@ -17,6 +17,16 @@
   /* Series: one blue frame around a whole series, and a hue per sub-series
      (pose) inside it. Blue is used for nothing else on tiles. */
   --series: #2b6fd6;
+  /* The card of a series, raised a little above the page, and how likely
+     its photos belong together (always written out too). */
+  --group: #ffffff;
+  --group-border: #c4c8d2;
+  --likely-high: #2b6fd6;
+  --likely-mid: #6c93cf;
+  --likely-low: #b7791f;
+  /* The star of a series. */
+  --best: #f2b632;
+  --best-fg: #2a1d00;
   --leaf-0: #2f9a52;
   --leaf-1: #c79a00;
   --leaf-2: #dd6b1f;
@@ -60,6 +70,11 @@
     --pick: #3fb36b;
     --auto-pick: #2c6a43;
     --series: #5b9cf5;
+    --group: #20211f;
+    --group-border: #4a4c52;
+    --likely-high: #5b9cf5;
+    --likely-mid: #7d9cc9;
+    --likely-low: #e0a443;
     --leaf-0: #4cc47a;
     --leaf-1: #ecc94b;
     --leaf-2: #f59a4a;

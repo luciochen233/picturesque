@@ -3,7 +3,7 @@
 //!
 //! Series are recomputed from scratch (capture times, perceptual hashes,
 //! CLIP embeddings, technical and aesthetic scores, faces, decisions, the
-//! user's edits and choices, settings), together with every photo's
+//! user's edits, merges, splits and choices, settings), together with every photo's
 //! combined quality score, whenever an input changes: right away after an
 //! edit, a choice or a settings change, and debounced while analysis,
 //! imports and culling change data. With 10,000 photos a run takes
@@ -23,7 +23,7 @@ use picturesque_core::ranking::{
 };
 use picturesque_core::series::{
     EditLevel, Edits, SUBJECT_PROMPTS, SeriesEdit, SeriesFacts, SeriesInput, Subject, SubjectCues,
-    build_tree, classify_subject, zero_shot_cues,
+    build_smart, build_tree, classify_subject, zero_shot_cues,
 };
 use picturesque_core::taste::blend;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,7 @@ use crate::ports::catalog::{CatalogError, PhotoCatalog, PhotoScore, SeriesPhoto,
 use crate::ports::events::{AppEvent, EventSink};
 use crate::ports::settings::SettingsStore;
 use crate::search::TextSearch;
+use crate::settings::SeriesGrouping;
 use crate::taste::{Shared, TasteService};
 
 /// Quiet time before a requested recompute runs.
@@ -172,6 +173,12 @@ pub struct SeriesView {
     /// The leaf's photos best first, with their scores (0–1, `null` until
     /// analyzed).
     pub ranking: Vec<RankedView>,
+    /// How likely the photos of the series belong together, 0–1; `null`
+    /// when in no series.
+    pub likeliness: Option<f32>,
+    /// Whether the user merged or split this series by hand; also `true`
+    /// for a single photo that a split left on its own.
+    pub edited: bool,
 }
 
 /// A photo's place in its series' ranking.
@@ -274,6 +281,9 @@ pub struct SeriesService {
     prompts: Mutex<Option<Arc<Vec<Embedding>>>>,
     /// The last stored series and scores; also serializes recomputes.
     last: Mutex<Option<Stored>>,
+    /// The highest key given to a hand-made series; also serializes
+    /// regrouping (`regroup`).
+    newest_key: Mutex<i64>,
     notify: Mutex<Option<Sender<()>>>,
 }
 
@@ -299,6 +309,7 @@ impl SeriesService {
             text: OnceLock::new(),
             prompts: Mutex::new(None),
             last: Mutex::new(None),
+            newest_key: Mutex::new(0),
             notify: Mutex::new(None),
         }
     }
@@ -482,7 +493,11 @@ impl SeriesService {
         for (id, level, edit) in self.catalog.series_edits()? {
             edits.set(level, id, edit);
         }
-        let tree = build_tree(&facts, &edits, settings.series.hierarchy());
+        edits.manual = self.catalog.series_assignments()?.into_iter().collect();
+        let tree = match settings.series.grouping {
+            SeriesGrouping::Smart => build_smart(&facts, &edits, settings.series.smart()),
+            SeriesGrouping::Pause => build_tree(&facts, &edits, settings.series.hierarchy()),
+        };
         let captured_at: HashMap<PhotoId, _> = photos.iter().map(|p| (p.id, p.captured)).collect();
 
         let scores: HashMap<PhotoId, TechnicalScores> = self
@@ -525,6 +540,8 @@ impl SeriesService {
                         ranking,
                         best,
                         best_chosen,
+                        likeliness: group.likeliness,
+                        edited: group.edited,
                     })
                 })
             })
@@ -625,8 +642,16 @@ impl SeriesService {
             best_photo_id: None,
             best_chosen: false,
             ranking: Vec::new(),
+            likeliness: None,
+            edited: false,
         };
         if let Some(leaf) = self.catalog.series_of(id)? {
+            if leaf.edited {
+                // Kept for when the series is reset, but without effect now.
+                view.edit = None;
+            }
+            view.likeliness = leaf.likeliness;
+            view.edited = leaf.edited;
             view.series_id = Some(leaf.group.0);
             view.photo_ids = leaf.group_members.iter().map(|p| p.0).collect();
             view.leaf_id = leaf.members.first().map(|p| p.0);
@@ -645,6 +670,8 @@ impl SeriesService {
                     score: r.score,
                 })
                 .collect();
+        } else {
+            view.edited = self.is_assigned(id)?;
         }
         Ok(view)
     }
@@ -657,16 +684,23 @@ impl SeriesService {
         self.view(id)
     }
 
-    /// Records a correction and recomputes right away.
+    /// Records a correction and recomputes right away. Next to a series
+    /// made by hand, a split or join changes that series instead.
     pub fn edit(
         &self,
         id: PhotoId,
         level: EditLevel,
         edit: Option<SeriesEdit>,
-    ) -> Result<SeriesView, CatalogError> {
-        self.catalog.set_series_edit(id, level, edit)?;
-        self.recompute()?;
-        self.view(id)
+    ) -> Result<SeriesView, RegroupError> {
+        let regrouped = match edit {
+            Some(edit) if level == EditLevel::Group => self.edit_manual(id, edit)?,
+            _ => false,
+        };
+        if !regrouped {
+            self.catalog.set_series_edit(id, level, edit)?;
+            self.recompute()?;
+        }
+        Ok(self.view(id)?)
     }
 
     /// Asks for a recompute once things are quiet (after `start`).
@@ -720,7 +754,15 @@ pub(crate) fn settle(rx: &Receiver<()>, quiet: Duration, max_wait: Duration) -> 
 }
 
 mod critique;
+mod regroup;
 mod suggest;
 
+pub use regroup::{
+    AssignSeriesArgs, MergeSeriesArgs, RegroupError, RegroupResult, RegroupedSeries,
+    SeriesAssignment, SplitSeriesArgs,
+};
+
+#[cfg(test)]
+mod regroup_tests;
 #[cfg(test)]
 mod tests;

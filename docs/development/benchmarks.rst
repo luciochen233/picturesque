@@ -193,6 +193,10 @@ makes things several times slower, not noise.
      - Building the series tree for one time group of 1,000 photos of
        twelve people, as at an event shot without a pause
      - 4 s (unoptimized test build)
+   * - ``ten_thousand_photos_with_embeddings_group_quickly``
+       (:repo:`crates/core/src/series/smart.rs`)
+     - Smart grouping of 10,000 photos with CLIP embeddings
+     - 5 s (unoptimized test build)
 
 Telling people apart compares faces pairwise, so its cost grows with the
 square of a time group's size: a group of 5,000 photos of people takes

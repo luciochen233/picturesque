@@ -11,7 +11,7 @@ test("shows keyboard shortcuts and opens the guides", async ({ page }) => {
   await expect(help).toBeVisible();
   await expect(help.getByTestId("shortcuts-Culling")).toContainText("Pick");
   await expect(help.getByTestId("shortcuts-Compare")).toContainText(
-    "Show 2 or 4 photos",
+    "Side by side or four up",
   );
 
   // Guides open in a new browser page (the system browser in the app).

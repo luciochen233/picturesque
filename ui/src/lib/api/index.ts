@@ -43,6 +43,9 @@ import type { PhotoQuery } from "./generated/PhotoQuery";
 import type { SeriesEditView } from "./generated/SeriesEditView";
 import type { SeriesLevelView } from "./generated/SeriesLevelView";
 import type { SeriesView } from "./generated/SeriesView";
+import type { PhotoGroup } from "./generated/PhotoGroup";
+import type { RegroupResult } from "./generated/RegroupResult";
+import type { SeriesAssignment } from "./generated/SeriesAssignment";
 import type { Settings } from "./generated/Settings";
 import type { SettingsUpdate } from "./generated/SettingsUpdate";
 import type { TemplatePresetView } from "./generated/TemplatePresetView";
@@ -111,6 +114,11 @@ export type { SeriesEditView } from "./generated/SeriesEditView";
 export type { SeriesLevelView } from "./generated/SeriesLevelView";
 export type { SubjectView } from "./generated/SubjectView";
 export type { SeriesView } from "./generated/SeriesView";
+export type { SeriesGrouping } from "./generated/SeriesGrouping";
+export type { PhotoGroup } from "./generated/PhotoGroup";
+export type { RegroupResult } from "./generated/RegroupResult";
+export type { RegroupedSeries } from "./generated/RegroupedSeries";
+export type { SeriesAssignment } from "./generated/SeriesAssignment";
 export type { Settings } from "./generated/Settings";
 export type { RecentFolder } from "./generated/RecentFolder";
 export type { ColorLabel } from "./generated/ColorLabel";
@@ -475,6 +483,46 @@ export function chooseBest(
     photo_id: photoId,
     best,
   });
+}
+
+/** The timeline's series and the runs of single photos between them, in the
+ * order of `queryPhotos` (sorts by capture time only). */
+export function photoGroups(filter?: PhotoQuery): Promise<PhotoGroup[]> {
+  return transport.call<PhotoGroup[]>(
+    "photo_groups",
+    filter ? { filter } : undefined,
+  );
+}
+
+/** Makes one series of the series (and single photos) of these photos. */
+export function mergeSeries(photoIds: number[]): Promise<RegroupResult> {
+  return transport.call<RegroupResult>("merge_series", {
+    photo_ids: photoIds,
+  });
+}
+
+/** Breaks a photo's series in two: before the photo `before`, or where the
+ * photos differ most. */
+export function splitSeries(
+  photoId: number,
+  before: number | null = null,
+): Promise<RegroupResult> {
+  return transport.call<RegroupResult>("split_series", {
+    photo_id: photoId,
+    before,
+  });
+}
+
+/** Returns a merged or split series to the automatic grouping. */
+export function resetSeries(photoId: number): Promise<RegroupResult> {
+  return transport.call<RegroupResult>("reset_series", { photo_id: photoId });
+}
+
+/** Puts photos back into the series they were in (undo and redo). */
+export function assignSeries(
+  assignments: SeriesAssignment[],
+): Promise<RegroupResult> {
+  return transport.call<RegroupResult>("assign_series", { assignments });
 }
 
 /** Which hardware local AI models run on (probes it when the choice changed). */

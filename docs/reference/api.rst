@@ -197,6 +197,15 @@ Commands
    those where a matching photo is neither picked nor rejected
    (auto-picked photos are undecided); both follow the filter.
 
+``photo_groups``
+   Optional ``{ "filter": PhotoQuery }``, for sorts by capture time only.
+   The timeline as runs of photos in the order of ``query_photos``, so a
+   grid can be laid out before its photos are loaded: each has a
+   ``series_id`` (``null`` for photos in no series), the ``day`` section it
+   is in, ``count`` (matching photos), ``size`` (all photos of the series),
+   ``likeliness``, ``edited`` and ``start`` (when the series starts). The
+   counts add up to the filter's total.
+
 ``library_stats``
    No arguments. Keepers per camera and lens and focal lengths per camera
    (:doc:`/features/statistics`):
@@ -487,7 +496,41 @@ Commands
    when the photo is in no series); ``edit`` is the user's correction before
    this photo; ``ranking`` lists members best first with scores
    (``null`` until analyzed); ``best_chosen`` says whether the user chose
-   the best photo. Unknown photos are ``not_found``.
+   the best photo. ``likeliness`` (0–1, ``null`` when in no series) is how
+   surely the photos belong together, and ``edited`` says whether the user
+   merged or split the series. Unknown photos are ``not_found``.
+
+``merge_series``
+   ``{ "photo_ids": [5, 9] }``. Makes one series of the series of all these
+   photos; photos in no series join as they are. At least two photos must
+   come together (``invalid_arguments`` otherwise). Series are recomputed
+   immediately. Returns what changed:
+
+   .. code-block:: json
+
+      { "series": [{ "series_id": 5, "photo_ids": [5, 6, 7, 9],
+                     "best_photo_id": 6, "likeliness": 0.41 }],
+        "before": [{ "photo_id": 5, "group": null }],
+        "after": [{ "photo_id": 5, "group": 3 }] }
+
+   ``before`` and ``after`` (shortened here) list every changed photo; give
+   either to ``assign_series`` to undo or redo.
+
+``split_series``
+   ``{ "photo_id": 7, "before": null }``. Breaks the photo's series in two:
+   before the photo ``before``, or with ``null`` where its photos differ
+   most. Returns the same as ``merge_series``, with a best photo for each
+   half.
+
+``reset_series``
+   ``{ "photo_id": 7 }``. Returns a merged or split series to the automatic
+   grouping; same result as ``merge_series``, with empty ``before`` and
+   ``after`` when the series was not edited.
+
+``assign_series``
+   ``{ "assignments": [{ "photo_id": 5, "group": null }] }``. Puts photos
+   exactly where they were (``null``: automatic). Same result as
+   ``merge_series``.
 
 ``edit_series``
    ``{ "photo_id": 7, "edit": "split" }``. Sets the correction before a

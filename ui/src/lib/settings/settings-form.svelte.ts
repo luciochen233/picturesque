@@ -7,6 +7,7 @@ import type {
   DeleteAfterImport,
   PairView,
   ProviderChoice,
+  SeriesGrouping,
   Settings,
   SettingsUpdate,
 } from "../api";
@@ -44,6 +45,9 @@ export class SettingsForm {
   deleteAfterCopy = $state<DeleteAfterCopy>("verified");
   deleteAfterImport = $state<DeleteAfterImport>("never");
   pairView = $state<PairView>("image");
+  grouping = $state<SeriesGrouping>("smart");
+  /** How readily smart grouping starts a new series, 0–100. */
+  tightness = $state(50);
   maxGap = $state(600);
   maxDistance = $state(16);
   gpsJump = $state(200);
@@ -92,7 +96,9 @@ export class SettingsForm {
     const s = this.saved?.series;
     return (
       !!s &&
-      (this.maxGap !== s.group_gap_seconds ||
+      (this.grouping !== s.grouping ||
+        this.tightness !== s.tightness ||
+        this.maxGap !== s.group_gap_seconds ||
         this.maxDistance !== s.max_distance ||
         this.gpsJump !== s.gps_jump_m ||
         this.poseDeg !== s.pose_max_deg ||
@@ -195,6 +201,8 @@ export class SettingsForm {
     this.deleteAfterCopy = settings.delete_after_copy;
     this.deleteAfterImport = settings.delete_after_import;
     this.pairView = settings.pair_view;
+    this.grouping = settings.series.grouping;
+    this.tightness = settings.series.tightness;
     this.maxGap = settings.series.group_gap_seconds;
     this.maxDistance = settings.series.max_distance;
     this.gpsJump = settings.series.gps_jump_m;
@@ -232,6 +240,8 @@ export class SettingsForm {
     if (this.seriesChanged)
       update.series = {
         ...s.series,
+        grouping: this.grouping,
+        tightness: this.tightness,
         group_gap_seconds: this.maxGap,
         max_distance: this.maxDistance,
         gps_jump_m: this.gpsJump,

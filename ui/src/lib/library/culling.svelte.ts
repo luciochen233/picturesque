@@ -22,18 +22,18 @@ export interface PhotoList {
   photos: PhotoSummary[];
 }
 
-interface Step {
-  /** What to send to undo the step: each photo's previous decision. */
-  before: DecisionChange[];
-  /** What to send to redo it. */
-  after: DecisionChange[];
+/** One step of the history: a decision, or something else done to the
+ * photos (merging or splitting series). Both reject when they fail. */
+export interface Step {
+  undo(): Promise<void>;
+  redo(): Promise<void>;
 }
 
 const HISTORY = 200;
 
 /**
  * Applies pick/reject/rating changes to photos, keeps the loaded list in
- * sync, and keeps an undo/redo history.
+ * sync, and keeps the undo/redo history of everything done to photos.
  */
 export class Culling {
   error = $state<string | null>(null);
@@ -43,6 +43,8 @@ export class Culling {
   canUndo = $state(false);
   canRedo = $state(false);
   private listeners: ((decisions: DecisionView[]) => void)[] = [];
+  /** Changes under way: undo and redo wait for them, one by one. */
+  private busy: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly api: CullingApi,
@@ -75,20 +77,56 @@ export class Culling {
     };
   }
 
-  async undo(): Promise<void> {
-    const step = this.undoStack.pop();
-    if (!step) return;
-    if (await this.send(step.before)) this.redoStack.push(step);
-    else this.undoStack.push(step);
+  /** Adds a step that was just done, so that undo and redo cover it in
+   * order with the decisions. */
+  record(step: Step): void {
+    this.undoStack.push(step);
+    if (this.undoStack.length > HISTORY) this.undoStack.shift();
+    this.redoStack = [];
     this.sync();
   }
 
-  async redo(): Promise<void> {
-    const step = this.redoStack.pop();
-    if (!step) return;
-    if (await this.send(step.after)) this.undoStack.push(step);
-    else this.redoStack.push(step);
-    this.sync();
+  /** Lets undo and redo wait for `work`, which will record a step. */
+  during(work: Promise<unknown>): void {
+    this.busy = Promise.all([this.busy, work.catch(() => {})]);
+  }
+
+  undo(): Promise<void> {
+    return this.inTurn(async () => {
+      const step = this.undoStack.pop();
+      if (!step) return;
+      const done = await this.attempt(() => step.undo());
+      (done ? this.redoStack : this.undoStack).push(step);
+      this.sync();
+    });
+  }
+
+  redo(): Promise<void> {
+    return this.inTurn(async () => {
+      const step = this.redoStack.pop();
+      if (!step) return;
+      const done = await this.attempt(() => step.redo());
+      (done ? this.undoStack : this.redoStack).push(step);
+      this.sync();
+    });
+  }
+
+  private inTurn(task: () => Promise<void>): Promise<void> {
+    const turn = this.busy.then(task);
+    this.busy = turn;
+    return turn;
+  }
+
+  /** Runs `action`, reporting an error; returns whether it succeeded. */
+  private async attempt(action: () => Promise<void>): Promise<boolean> {
+    this.error = null;
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      this.error = ApiError.from(e).message;
+      return false;
+    }
   }
 
   private at(indices: Iterable<number>): Decided[] {
@@ -114,31 +152,27 @@ export class Culling {
       rating: p.rating,
     }));
     const after = affected.map((p) => ({ photo_id: p.id, ...change }));
-    if (await this.send(after)) {
-      this.undoStack.push({ before, after });
-      if (this.undoStack.length > HISTORY) this.undoStack.shift();
-      this.redoStack = [];
-    }
-    this.sync();
+    const work = this.attempt(() => this.send(after)).then((sent) => {
+      if (sent)
+        this.record({
+          undo: () => this.send(before),
+          redo: () => this.send(after),
+        });
+    });
+    this.during(work);
+    await work;
   }
 
   /** Sends changes and applies the results to the loaded photos. */
-  private async send(changes: DecisionChange[]): Promise<boolean> {
-    this.error = null;
-    try {
-      const results = await this.api.setDecisions(changes);
-      const byId: Record<number, DecisionView> = {};
-      for (const r of results) byId[r.photo_id] = r;
-      this.list.photos = this.list.photos.map((p) => {
-        const r = byId[p.id];
-        return r ? { ...p, flag: r.flag, rating: r.rating } : p;
-      });
-      for (const listener of this.listeners) listener(results);
-      return true;
-    } catch (e) {
-      this.error = ApiError.from(e).message;
-      return false;
-    }
+  private async send(changes: DecisionChange[]): Promise<void> {
+    const results = await this.api.setDecisions(changes);
+    const byId: Record<number, DecisionView> = {};
+    for (const r of results) byId[r.photo_id] = r;
+    this.list.photos = this.list.photos.map((p) => {
+      const r = byId[p.id];
+      return r ? { ...p, flag: r.flag, rating: r.rating } : p;
+    });
+    for (const listener of this.listeners) listener(results);
   }
 
   private sync() {

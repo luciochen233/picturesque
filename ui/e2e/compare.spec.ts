@@ -1,7 +1,17 @@
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { call, importFiles } from "./helpers";
 
-type SeriesView = { ranking: { photo_id: number; score: number | null }[] };
+type SeriesView = {
+  photo_ids: number[];
+  best_photo_id: number | null;
+  ranking: { photo_id: number; score: number | null }[];
+};
 
 /** A large JPEG drawn in the browser, so zoomed panes can scroll. */
 async function bigJpeg(page: Page, hue: number): Promise<Buffer> {
@@ -23,105 +33,250 @@ async function bigJpeg(page: Page, hue: number): Promise<Buffer> {
   return Buffer.from(data, "base64");
 }
 
-test("compares a series side by side with the keyboard", async ({
+/** Imports a burst of `count` large photos taken on `day`; returns their ids
+ * in capture order once they are a series with scores. */
+async function burst(
+  page: Page,
+  request: APIRequestContext,
+  day: string,
+  hue: number,
+  count: number,
+): Promise<number[]> {
+  await page.goto("/");
+  const files: Parameters<typeof importFiles>[1] = {};
+  for (let k = 0; k < count; k++)
+    files[`compare-${day}/${k}.JPG`] = {
+      bytes: await bigJpeg(page, hue + k),
+      time: new Date(`${day}T08:00:0${k}`),
+    };
+  await importFiles(request, files);
+  const ids = (
+    await call<{ photos: { id: number }[] }>(request, "query_photos", {
+      from: day,
+      to: day,
+      sort: "captured_asc",
+    })
+  ).photos.map((p) => p.id);
+  expect(ids).toHaveLength(count);
+  await expect
+    .poll(
+      async () =>
+        (await series(request, ids[0]!)).ranking.filter((r) => r.score !== null)
+          .length,
+      { timeout: 60_000 },
+    )
+    .toBe(count);
+  return ids;
+}
+
+const series = (request: APIRequestContext, photo_id: number) =>
+  call<SeriesView>(request, "photo_series", { photo_id });
+
+/** Shows only the photos of `day` in the grid. */
+async function showDay(page: Page, day: string): Promise<Locator> {
+  await page.reload();
+  await page.getByTestId("filter-from").fill(day);
+  await page.getByTestId("filter-to").fill(day);
+  return page.getByTestId("timeline");
+}
+
+/** The point of its photo (0–1) in the middle of every pane. */
+function centres(view: Locator): Promise<number[][]> {
+  return view.getByTestId("compare-pane").evaluateAll((panes) =>
+    panes.map((pane) => {
+      const box = pane
+        .querySelector("[data-testid=compare-zoomed]")!
+        .getBoundingClientRect();
+      const img = pane
+        .querySelector("[data-testid=compare-frame][data-shown=true] .preview")!
+        .getBoundingClientRect();
+      return [
+        (box.left + box.width / 2 - img.left) / img.width,
+        (box.top + box.height / 2 - img.top) / img.height,
+      ].map((v) => Math.round(v * 200) / 200);
+    }),
+  );
+}
+
+test("compares a series against the pick with the keyboard", async ({
   page,
   request,
 }) => {
   const DAY = "2005-07-07";
-  await page.goto("/");
-  const at = (s: number) => new Date(`${DAY}T08:00:0${s}`);
-  await importFiles(request, {
-    "compare/a.JPG": { bytes: await bigJpeg(page, 200), time: at(0) },
-    "compare/b.JPG": { bytes: await bigJpeg(page, 201), time: at(1) },
-    "compare/c.JPG": { bytes: await bigJpeg(page, 202), time: at(2) },
-  });
-  const ids = (
-    await call<{ photos: { id: number }[] }>(request, "query_photos", {
-      from: DAY,
-      to: DAY,
-      sort: "captured_asc",
-    })
-  ).photos.map((p) => p.id);
-  await expect
-    .poll(
-      async () =>
-        (
-          await call<SeriesView>(request, "photo_series", { photo_id: ids[0] })
-        ).ranking.filter((r) => r.score !== null).length,
-      { timeout: 60_000 },
-    )
-    .toBe(3);
+  const ids = await burst(page, request, DAY, 200, 4);
+  const best = (await series(request, ids[0]!)).best_photo_id!;
+  const others = ids.filter((id) => id !== best);
 
-  await page.reload();
-  await page.getByTestId("filter-from").fill(DAY);
-  await page.getByTestId("filter-to").fill(DAY);
-  const timeline = page.getByTestId("timeline");
-  await expect(timeline.locator("button.tile")).toHaveCount(3);
-
-  // Select one photo of the series and compare: its series, 4-up.
-  await timeline.locator(`[data-photo-id="${ids[1]}"]`).click();
+  const timeline = await showDay(page, DAY);
+  await timeline.locator(`[data-photo-id="${others[1]}"]`).first().click();
   await page.keyboard.press("c");
   const view = page.getByTestId("compare");
   await expect(view).toBeVisible();
-  const panes = view.getByTestId("compare-pane");
-  await expect(panes).toHaveCount(3);
-  await expect(view.locator(".panes")).toHaveAttribute("data-panes", "4");
-  await expect(view.locator('[data-active="true"]')).toHaveAttribute(
-    "data-photo-id",
-    String(ids[1]),
-  );
-  await page.screenshot({ path: test.info().outputPath("compare-4up.png") });
 
-  // 2-up, move to the next photo, reject it and rate it.
-  await page.keyboard.press("l");
+  // The best photo is pinned on the left, the opened one is the candidate.
+  const panes = view.getByTestId("compare-pane");
+  const pick = view.locator('[data-testid="compare-pane"][data-role="pick"]');
+  const candidate = view.locator(
+    '[data-testid="compare-pane"][data-role="candidate"]',
+  );
+  const shows = (pane: Locator, id: number) =>
+    expect(pane).toHaveAttribute("data-photo-id", String(id));
   await expect(panes).toHaveCount(2);
-  await page.keyboard.press("End");
-  const active = view.locator('[data-active="true"]');
-  const activeId = Number(await active.getAttribute("data-photo-id"));
+  await shows(pick, best);
+  await shows(candidate, others[1]!);
+  await expect(pick).toContainText("Your pick");
+  await expect(candidate).toHaveAttribute("data-active", "true");
+  await expect(view.getByTestId("compare-position")).toHaveText("2 / 3");
+  await expect(view.getByTestId("compare-strip-photo")).toHaveCount(4);
+  await page.screenshot({ path: test.info().outputPath("compare-duel.png") });
+
+  // Arrows, the filmstrip and a trackpad swipe change only the candidate.
+  await page.keyboard.press("ArrowLeft");
+  await shows(candidate, others[0]!);
+  await page.keyboard.press("ArrowLeft");
+  await shows(candidate, others[0]!);
+  await view
+    .getByTestId("compare-strip")
+    .locator(`[data-photo-id="${others[2]}"]`)
+    .click();
+  await shows(candidate, others[2]!);
+  await page.keyboard.press("Home");
+  await shows(candidate, others[0]!);
+  await candidate.getByTestId("compare-fitted").hover();
+  await page.mouse.wheel(60, 0);
+  await shows(candidate, others[1]!);
+  await shows(pick, best);
+
+  // Decisions are about the candidate, or the pick once it is clicked.
   await page.keyboard.press("x");
   await page.keyboard.press("3");
-  await expect(active).toContainText("Rejected");
-  await expect(active.getByLabel("3 stars")).toBeVisible();
-  // The best photo can be chosen from compare too.
-  await page.keyboard.press("Home");
-  await page.keyboard.press("b");
-  await expect(
-    view.locator('[data-active="true"]').getByTestId("compare-best"),
-  ).toBeVisible();
+  await expect(candidate).toContainText("Rejected");
+  await expect(candidate.getByLabel("3 stars")).toBeVisible();
+  await pick.getByTestId("compare-fitted").click();
+  await expect(pick).toHaveAttribute("data-active", "true");
+  await page.keyboard.press("p");
+  await expect(pick).toContainText("Picked");
 
-  // Zoom and pan stay in sync across panes.
+  // Four up shows the pick and three candidates.
+  await page.keyboard.press("l");
+  await expect(panes).toHaveCount(4);
+  await page.screenshot({ path: test.info().outputPath("compare-4up.png") });
+  await page.keyboard.press("l");
+  await expect(panes).toHaveCount(2);
+
+  // Zoom and pan are shared, and stay while the candidate changes.
   await page.keyboard.press("z");
-  const zoomed = view.getByTestId("compare-zoomed");
-  await expect(zoomed).toHaveCount(2);
-  await expect(zoomed.locator("img.full.hidden")).toHaveCount(0);
+  await expect(view.getByTestId("compare-zoomed")).toHaveCount(2);
+  await expect(
+    view.locator('[data-testid="compare-full"][data-ready="true"]'),
+  ).toHaveCount(2);
   await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
-  const scrolls = () =>
-    zoomed.evaluateAll((els) => els.map((e) => [e.scrollLeft, e.scrollTop]));
-  await expect.poll(scrolls).not.toEqual([
-    [0, 0],
-    [0, 0],
+  await expect
+    .poll(() => centres(view))
+    .toEqual([
+      [0.6, 0.6],
+      [0.6, 0.6],
+    ]);
+  const box = (await pick.getByTestId("compare-zoomed").boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 150);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 50, box.y + 100, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(() => centres(view))
+    .toEqual([
+      [0.65, 0.625],
+      [0.65, 0.625],
+    ]);
+  await page.keyboard.press("ArrowRight");
+  await shows(candidate, others[2]!);
+  expect(await centres(view)).toEqual([
+    [0.65, 0.625],
+    [0.65, 0.625],
   ]);
-  const [first, second] = await scrolls();
-  expect(first).toEqual(second);
-  expect(first![0]).toBeGreaterThan(0);
   await page.screenshot({ path: test.info().outputPath("compare-zoomed.png") });
+
+  // Enter makes the candidate the pick, and the best of the series.
+  await page.keyboard.press("Enter");
+  await shows(pick, others[2]!);
+  await expect(pick.getByTestId("compare-best")).toBeVisible();
+  await expect
+    .poll(async () => (await series(request, ids[0]!)).best_photo_id)
+    .toBe(others[2]);
 
   // Esc leaves zoom, then compare; the decisions show in the grid.
   await page.keyboard.press("Escape");
-  await expect(zoomed).toHaveCount(0);
+  await expect(view.getByTestId("compare-zoomed")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);
+  const rejected = timeline
+    .locator(`[data-photo-id="${others[1]}"]`)
+    .locator(".badge.reject");
+  await expect(rejected).toBeVisible();
+  // Undo works from the grid for changes made in compare: pick, rating, flag.
+  for (let k = 0; k < 3; k++) await page.keyboard.press("Control+z");
+  await expect(rejected).toHaveCount(0);
+  await call(request, "choose_best", { photo_id: others[2], best: false });
+});
+
+test("flips through the candidates without showing a half-loaded one", async ({
+  page,
+  request,
+}) => {
+  const DAY = "2005-07-09";
+  const ids = await burst(page, request, DAY, 230, 5);
+  const timeline = await showDay(page, DAY);
+  await timeline.locator(`[data-photo-id="${ids[0]}"]`).first().click();
+  await page.keyboard.press("c");
+  const view = page.getByTestId("compare");
+  const pick = await view
+    .locator('[data-role="pick"][data-testid="compare-pane"]')
+    .getAttribute("data-photo-id");
+
   await expect(
-    timeline.locator(`[data-photo-id="${activeId}"]`).locator(".badge.reject"),
-  ).toBeVisible();
-  // Ctrl+Z works from the grid for changes made in compare.
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
+    view.locator('[data-role="candidate"] [data-shown="true"]'),
+  ).toHaveAttribute("data-ready", "true");
+  // Space plays, also with the focus on a button.
+  await view.getByTestId("compare-home").focus();
+  await page.keyboard.press("Space");
+  await expect(view.getByTestId("compare-flip")).toHaveText(/Stop/);
+
+  // Records what is on top of the candidate pane in every frame painted.
+  const seen = await page.evaluate(async () => {
+    const frames: { id: string; ready: boolean }[] = [];
+    const end = performance.now() + 4000;
+    while (performance.now() < end) {
+      await new Promise(requestAnimationFrame);
+      const top = document.querySelectorAll<HTMLElement>(
+        '[data-testid="compare-pane"][data-role="candidate"] [data-testid="compare-frame"][data-shown="true"]',
+      );
+      frames.push({
+        id: [...top].map((f) => f.dataset.photoId).join("+"),
+        ready: [...top].every((f) => f.dataset.ready === "true"),
+      });
+    }
+    return frames;
+  });
+  expect(seen.every((f) => f.ready)).toBe(true);
+  const candidates = ids.map(String).filter((id) => id !== pick);
+  expect([...new Set(seen.map((f) => f.id))].sort()).toEqual(candidates.sort());
   await expect(
-    timeline.locator(`[data-photo-id="${activeId}"]`).locator(".badge.reject"),
-  ).toHaveCount(0);
-  await call(request, "choose_best", { photo_id: ids[0], best: false });
+    view.locator('[data-role="pick"][data-testid="compare-pane"]'),
+  ).toHaveAttribute("data-photo-id", pick!);
+
+  // Space stops on the photo shown; an arrow stops and steps.
+  await page.keyboard.press("Space");
+  await expect(view.getByTestId("compare-flip")).toHaveText(/Flip through/);
+  const position = view.getByTestId("compare-position");
+  const stopped = await position.textContent();
+  await page.waitForTimeout(500);
+  await expect(position).toHaveText(stopped!);
+
+  // The Home button leads back to the grid.
+  await view.getByTestId("compare-home").click();
+  await expect(view).toHaveCount(0);
+  await expect(timeline).toBeVisible();
 });
 
 test("compares the selected photos", async ({ page, request }) => {
@@ -133,10 +288,7 @@ test("compares the selected photos", async ({ page, request }) => {
     "compare-selected/b.JPG": { bytes: await bigJpeg(page, 211), time: at(1) },
     "compare-selected/c.JPG": { bytes: await bigJpeg(page, 212), time: at(2) },
   });
-  await page.reload();
-  await page.getByTestId("filter-from").fill(DAY);
-  await page.getByTestId("filter-to").fill(DAY);
-  const timeline = page.getByTestId("timeline");
+  const timeline = await showDay(page, DAY);
   const tiles = timeline.locator("button.tile");
   await expect(tiles).toHaveCount(3);
   await tiles.nth(0).click();
@@ -146,7 +298,7 @@ test("compares the selected photos", async ({ page, request }) => {
   ).toHaveCount(2);
   await page.keyboard.press("c");
   await expect(page.getByTestId("compare-pane")).toHaveCount(2);
-  await expect(page.getByTestId("compare-position")).toHaveText(/\/ 2$/);
+  await expect(page.getByTestId("compare-position")).toHaveText("1 / 1");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("compare")).toHaveCount(0);
 });

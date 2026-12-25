@@ -23,3 +23,31 @@ export function flagForKey(key: string, view: KeyView): Flag | undefined {
   if (letter) return letter;
   return view === "grid" ? undefined : ARROWS[key];
 }
+
+/** Input types that are not typed into. */
+const NOT_TYPED = [
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+];
+
+/** The form field a key was pressed in, which gets its keys. */
+export function fieldOf(target: EventTarget | null): Element | null {
+  return target instanceof Element
+    ? target.closest("input, select, textarea, [contenteditable]")
+    : null;
+}
+
+/** Whether the field a key was pressed in holds text, where Ctrl/Cmd+A
+ * selects that text. */
+export function typesText(target: EventTarget | null): boolean {
+  const field = fieldOf(target);
+  if (!field || field instanceof HTMLSelectElement) return false;
+  return !(field instanceof HTMLInputElement && NOT_TYPED.includes(field.type));
+}

@@ -438,6 +438,8 @@ pub struct MemoryCatalog {
             picturesque_core::series::SeriesEdit,
         >,
     >,
+    /// Photos in series made by hand → key.
+    pub series_assignments: Mutex<std::collections::BTreeMap<PhotoId, i64>>,
     pub series: Mutex<Vec<crate::ports::catalog::StoredSeries>>,
     pub best_choices: Mutex<Vec<PhotoId>>,
     /// Combined scores and AI signals.
@@ -651,6 +653,15 @@ impl PhotoCatalog for MemoryCatalog {
         ))
     }
 
+    fn groups(
+        &self,
+        _query: &crate::library::PhotoQuery,
+    ) -> Result<Vec<crate::library::PhotoGroup>, CatalogError> {
+        Err(CatalogError::Storage(
+            "groups are tested against SQLite".into(),
+        ))
+    }
+
     fn gear_usage(&self) -> Result<crate::stats::GearUsage, CatalogError> {
         Err(CatalogError::Storage(
             "statistics are tested against SQLite".into(),
@@ -722,6 +733,7 @@ impl PhotoCatalog for MemoryCatalog {
         self.decisions.lock().unwrap().remove(&id);
         self.revisions.lock().unwrap().remove(&id);
         self.copies.lock().unwrap().retain(|c| c.photo_id != id);
+        self.series_assignments.lock().unwrap().remove(&id);
         Ok(())
     }
 
@@ -971,6 +983,22 @@ impl PhotoCatalog for MemoryCatalog {
             None => {
                 edits.remove(&(id, level));
             }
+        }
+        Ok(())
+    }
+
+    fn series_assignments(&self) -> Result<Vec<(PhotoId, i64)>, CatalogError> {
+        let assigned = self.series_assignments.lock().unwrap();
+        Ok(assigned.iter().map(|(id, key)| (*id, *key)).collect())
+    }
+
+    fn assign_series(&self, changes: &[(PhotoId, Option<i64>)]) -> Result<(), CatalogError> {
+        let mut assigned = self.series_assignments.lock().unwrap();
+        for (id, key) in changes {
+            match key {
+                Some(key) => assigned.insert(*id, *key),
+                None => assigned.remove(id),
+            };
         }
         Ok(())
     }

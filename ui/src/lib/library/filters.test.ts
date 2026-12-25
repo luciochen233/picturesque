@@ -143,6 +143,16 @@ describe("Filters", () => {
     expect(reopened.toQuery()).toEqual({ collapse_series: true });
   });
 
+  it("expands series only while they are stacked", () => {
+    const f = new Filters(memoryStorage());
+    f.expand([4]);
+    f.stacked = true;
+    expect(f.toQuery()).toEqual({ collapse_series: true });
+    f.expand([7, 4]);
+    f.expand([7]);
+    expect(f.toQuery().expanded_series).toEqual([4, 7]);
+  });
+
   it("filters on scores and best photos, and sorts", () => {
     const storage = memoryStorage();
     const f = new Filters(storage);

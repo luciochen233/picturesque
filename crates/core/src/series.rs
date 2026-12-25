@@ -80,6 +80,11 @@ pub struct SeriesInput<'a> {
 }
 
 impl SeriesInput<'_> {
+    /// Sorts photos in capture order, undated ones last.
+    pub fn order(&self) -> (bool, Option<NaiveDateTime>, PhotoId) {
+        (self.captured.is_none(), self.captured, self.id)
+    }
+
     /// Whether two photos look alike; `None` when no signal compares them.
     pub(crate) fn alike(&self, other: &Self, max_distance: u32) -> Option<bool> {
         let hash = match (self.signature, other.signature) {
@@ -100,7 +105,11 @@ impl SeriesInput<'_> {
 mod exposure;
 mod group;
 mod identity;
+mod manual;
 mod pose;
+mod rhythm;
+mod smart;
+mod split;
 mod subject;
 mod tree;
 mod view;
@@ -108,7 +117,10 @@ mod view;
 pub use exposure::{SettingsKey, settings_key, settings_tag};
 pub use group::{GroupSettings, group_photos};
 pub use identity::{SAME_PERSON, cluster_people, face_similarity};
+pub use manual::Assignments;
 pub use pose::PoseSig;
+pub use smart::{SmartSettings, build_smart};
+pub use split::smart_cut;
 pub use subject::{
     PromptKind, SUBJECT_PROMPTS, Subject, SubjectCues, classify_subject, zero_shot_cues,
 };

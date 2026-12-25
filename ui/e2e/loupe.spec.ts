@@ -50,6 +50,17 @@ test("opens photos in the loupe and works from the keyboard", async ({
   await page.keyboard.press("Escape");
   await expect(loupe).toBeHidden();
   await expect(tile).toHaveAttribute("aria-pressed", "true");
+
+  // Home leads back too, and so does Space, whatever button has the focus.
+  await page.keyboard.press("Enter");
+  await page.getByTestId("loupe-home").click();
+  await expect(loupe).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(loupe).toBeVisible();
+  await page.getByTestId("loupe-pick").focus();
+  await page.keyboard.press("Space");
+  await expect(loupe).toBeHidden();
+  await expect(tile).toHaveAttribute("aria-pressed", "true");
 });
 
 test("culls in the loupe with buttons, keys and auto-advance", async ({

@@ -7,6 +7,8 @@ const SAVED: Settings = {
   path_template: "{year}/{date}/{name}.{ext}",
   sidecar_naming: "file_extension",
   series: {
+    grouping: "smart",
+    tightness: 50,
     max_gap_seconds: 30,
     max_distance: 16,
     group_gap_seconds: 600,
@@ -97,6 +99,16 @@ describe("SettingsForm", () => {
       "series, keeping the other series fields",
       (f) => (f.maxGap = 120),
       { series: { ...SAVED.series, group_gap_seconds: 120 } },
+    ],
+    [
+      "way of grouping",
+      (f) => (f.grouping = "pause"),
+      { series: { ...SAVED.series, grouping: "pause" } },
+    ],
+    [
+      "tightness",
+      (f) => (f.tightness = 80),
+      { series: { ...SAVED.series, tightness: 80 } },
     ],
     [
       "ranking",

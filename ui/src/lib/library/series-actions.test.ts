@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type {
+  PhotoGroup,
   PhotoPage,
   PhotoQuery,
   PhotoSummary,
   SeriesEditView,
   SeriesView,
 } from "../api";
+import type { Step } from "./culling.svelte";
+import type { GroupRun } from "./groups";
 import { LibraryCursor } from "./library-cursor.svelte";
 import { Selection } from "./selection.svelte";
 import {
@@ -45,6 +48,7 @@ function series(ids: number[], extra: Partial<SeriesView> = {}): SeriesView {
 function setup(photos = [photo(1), photo(2), photo(3)]) {
   const list = {
     photos,
+    runs: null as GroupRun[] | null,
     get total() {
       return this.photos.length;
     },
@@ -68,7 +72,12 @@ function setup(photos = [photo(1), photo(2), photo(3)]) {
         }) as unknown as PhotoPage,
     ),
   } satisfies SeriesApi;
-  const rejecter = { flagPhotos: vi.fn(async () => {}) } satisfies Rejecter;
+  const steps: Step[] = [];
+  const rejecter = {
+    flagPhotos: vi.fn(async () => {}),
+    record: (step) => void steps.push(step),
+    during: () => {},
+  } satisfies Rejecter;
   const selection = new Selection();
   const cursor = new LibraryCursor(list, selection, api);
   const actions = new SeriesActions(
@@ -78,33 +87,73 @@ function setup(photos = [photo(1), photo(2), photo(3)]) {
     cursor,
     () => rejecter,
   );
-  return { list, api, rejecter, selection, cursor, actions };
+  return { list, api, rejecter, steps, selection, cursor, actions };
 }
 
 describe("SeriesActions", () => {
-  it("compares the target photo's series, best first, closing the loupe", async () => {
-    const { cursor, actions } = setup();
+  it("compares the whole series with its best photo, closing the loupe", async () => {
+    const { api, cursor, actions } = setup();
+    // The leaf's ranking may hold fewer photos than the series.
+    api.photoSeries.mockResolvedValueOnce(
+      series([3, 1, 2], { photo_ids: [1, 2, 3, 4], best_photo_id: 3 }),
+    );
     cursor.open(0);
 
     await actions.openCompare();
 
     expect(actions.compare).toEqual({
-      ids: [3, 1, 2],
+      ids: [1, 2, 3, 4],
+      pickId: 3,
       activeId: 1,
       scores: { 3: 1, 1: 0.9, 2: 0.8 },
     });
     expect(cursor.loupe).toBeNull();
   });
 
-  it("compares the selected photos, in timeline order", async () => {
-    const { selection, actions, api } = setup();
-    selection.click(2);
-    selection.click(0, { toggle: true });
-
+  it("lets the view choose the candidate when opened from the best photo", async () => {
+    const { api, selection, actions } = setup();
+    api.photoSeries.mockResolvedValue(series([1, 2, 3], { best_photo_id: 1 }));
+    selection.click(0);
     await actions.openCompare();
+    expect(actions.compare).toMatchObject({ pickId: 1, activeId: undefined });
 
-    expect(actions.compare).toEqual({ ids: [1, 3], activeId: 1 });
-    expect(api.photoSeries).not.toHaveBeenCalled();
+    // Without a best photo yet, the first one is the pick.
+    api.photoSeries.mockResolvedValue(series([1, 2], { best_photo_id: null }));
+    await actions.compareSeries(2);
+    expect(actions.compare).toMatchObject({ pickId: 1, activeId: undefined });
+  });
+
+  it.each<[string, Partial<PhotoSummary>[], number, number | undefined]>([
+    ["the best one", [{ flag: "pick" }, {}, { best_in_series: true }], 3, 1],
+    ["the picked one", [{}, {}, { flag: "pick" }], 3, 1],
+    ["the first", [{}, {}, {}], 1, undefined],
+  ])(
+    "compares the selected photos in timeline order with %s",
+    async (_name, extra, pickId, activeId) => {
+      const { selection, actions, api } = setup(
+        extra.map((e, i) => photo(i + 1, 1, e)),
+      );
+      selection.click(2);
+      selection.click(0, { toggle: true });
+
+      await actions.openCompare();
+
+      expect(actions.compare).toEqual({ ids: [1, 3], pickId, activeId });
+      expect(api.photoSeries).not.toHaveBeenCalled();
+    },
+  );
+
+  it("compares the series when all of its photos are selected", async () => {
+    const { list, selection, actions, api } = setup();
+    list.runs = [{ group: { series_id: 1, count: 3 } as PhotoGroup, start: 0 }];
+    selection.clickRange(0, 2);
+    await actions.openCompare();
+    expect(api.photoSeries).toHaveBeenCalledWith(1);
+
+    selection.clickRange(0, 1);
+    await actions.openCompare();
+    expect(actions.compare?.ids).toEqual([1, 2]);
+    expect(api.photoSeries).toHaveBeenCalledTimes(1);
   });
 
   it("explains that comparing needs a series", async () => {
@@ -198,6 +247,18 @@ describe("SeriesActions", () => {
       expect(selection.focus).toBe(2);
     },
   );
+
+  it("records a correction for undo and redo", async () => {
+    const { selection, actions, api, steps } = setup();
+    selection.click(0);
+    await actions.correct("split");
+
+    expect(steps).toHaveLength(1);
+    await steps[0]!.undo();
+    expect(api.editSeries).toHaveBeenLastCalledWith(1, null, "group");
+    await steps[0]!.redo();
+    expect(api.editSeries).toHaveBeenLastCalledWith(1, "split", "group");
+  });
 
   it("only splits poses of people and animals", async () => {
     const { selection, actions, api } = setup();

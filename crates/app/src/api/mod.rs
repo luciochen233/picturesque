@@ -25,7 +25,7 @@ use crate::export::{ExportArgs, ExportError, ExportService};
 use crate::hooks::EventHooks;
 use crate::info;
 use crate::library::{
-    DecisionView, FacetsArgs, PhotoArgs, PhotoDetail, PhotoQuery, SetDecisionsArgs,
+    DecisionView, FacetsArgs, PhotoArgs, PhotoDetail, PhotoQuery, PhotoSort, SetDecisionsArgs,
 };
 use crate::models::{ModelArgs, ModelError, ModelService};
 use crate::originals::OriginalsChoice;
@@ -52,7 +52,10 @@ use crate::ports::settings::SettingsStore;
 use crate::ports::sidecars::SidecarStore;
 use crate::rejects::{RejectsError, RejectsService, UndoRejectMoveArgs};
 use crate::search::{DEFAULT_LIMIT as SEARCH_LIMIT, SearchArgs, SearchError, TextSearch};
-use crate::series::{ChooseBestArgs, EditSeriesArgs, SeriesService};
+use crate::series::{
+    AssignSeriesArgs, ChooseBestArgs, EditSeriesArgs, MergeSeriesArgs, SeriesService,
+    SplitSeriesArgs,
+};
 use crate::settings::{DeleteAfterImport, SettingsError, SettingsService, SettingsUpdate};
 use crate::sidecars::SidecarService;
 use crate::templates::{self, PreviewTemplateArgs};

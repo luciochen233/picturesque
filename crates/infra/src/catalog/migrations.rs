@@ -100,6 +100,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0027_analysis_pending_index",
         include_str!("migrations/0027_analysis_pending_index.sql"),
     ),
+    (
+        "0028_manual_series",
+        include_str!("migrations/0028_manual_series.sql"),
+    ),
 ];
 
 /// Schema version after all migrations have run.

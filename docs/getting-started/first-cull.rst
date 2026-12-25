@@ -14,11 +14,14 @@ plays it again.
 ----------------------------
 
 The **Library** tab shows every photo, newest day first. Scroll, or move
-with the arrow keys; **Enter** opens a photo full screen in the loupe,
-where **Z** zooms to 100% to check focus (:doc:`/features/library`).
+with the arrow keys; **Space** opens a photo full screen in the loupe and
+closes it again. There, **Z** zooms to 100% to check focus
+(:doc:`/features/library`).
 
-Photos taken in a burst are framed together as a **series**; the green
-border and ★ mark the best photo of each series (:doc:`/features/series`).
+Photos that belong together sit on a card of their own as a **series**; the
+gold border and **★ Best** mark the best photo of each
+(:doc:`/features/series`). When a series is not right, right-click it to
+merge or split it (:ref:`features-library-regroup`).
 **Stack series** shows only the best of each, to see the shoot at a
 glance.
 
@@ -59,11 +62,12 @@ Lightroom, darktable and digiKam see them.
 4. Compare close calls
 ----------------------
 
-Select a photo of a series and press **C**: the series opens side by side,
-best-ranked first (:doc:`/features/compare`). **Z** zooms every photo to
-the same spot, **Shift+arrows** pan them together; pick the keeper with
-**P**, reject the rest with **X**, or press **B** to make another photo the
-series' best.
+Select a photo of a series and press **C**: the best photo of the series
+stays on the left as **your pick**, and **←** and **→** go through all the
+others beside it (:doc:`/features/compare`). **Space** flips through them on
+its own. When one is better, **Enter** makes it your pick. **Z** zooms both
+photos to the same spot and **Shift+arrows** pan them together; reject what
+you do not need with **X**.
 
 .. figure:: /images/screenshots/compare.webp
    :alt: Compare: four frames of a fox burst side by side, each with its score, the sharpest marked Best.

@@ -59,4 +59,14 @@ best_chosen: boolean,
  * The leaf's photos best first, with their scores (0–1, `null` until
  * analyzed).
  */
-ranking: Array<RankedView>, };
+ranking: Array<RankedView>, 
+/**
+ * How likely the photos of the series belong together, 0–1; `null`
+ * when in no series.
+ */
+likeliness: number | null, 
+/**
+ * Whether the user merged or split this series by hand; also `true`
+ * for a single photo that a split left on its own.
+ */
+edited: boolean, };

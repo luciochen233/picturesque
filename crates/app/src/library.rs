@@ -305,6 +305,31 @@ pub struct PhotoFacets {
     pub series_undecided: usize,
 }
 
+/// Consecutive photos of the timeline that belong together: the photos of
+/// one series, or a run of photos in no series. Returned by `photo_groups`
+/// in the order of `query_photos`; only for sorts by capture time.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct PhotoGroup {
+    /// `null` for a run of photos in no series.
+    #[ts(type = "number | null")]
+    pub series_id: Option<i64>,
+    /// The day section it is in (`YYYY-MM-DD`; `null` when undated). A run
+    /// without a series ends with its day.
+    pub day: Option<String>,
+    /// Photos matching the filter (fewer than `size` when some are
+    /// filtered out or stacked).
+    pub count: u32,
+    /// All photos of the series; `count` for a run without one.
+    pub size: u32,
+    /// How likely the photos of the series belong together, 0–1.
+    pub likeliness: Option<f32>,
+    /// Whether the user merged or split this series by hand.
+    pub edited: bool,
+    /// Local capture time of the series' first photo.
+    pub start: Option<String>,
+}
+
 /// One file of a photo, for the info panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -378,12 +403,13 @@ pub struct PhotoArgs {
     pub photo_id: i64,
 }
 
-/// Arguments of `photo_facets`.
+/// Arguments of `photo_facets` and `photo_groups`.
 #[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(default, deny_unknown_fields)]
 #[ts(export)]
 pub struct FacetsArgs {
-    /// Count `total` and `days` among photos matching this filter.
+    /// Only photos matching this filter (for `photo_facets`: `total`,
+    /// `days` and the series counts).
     #[ts(optional)]
     pub filter: Option<PhotoQuery>,
 }

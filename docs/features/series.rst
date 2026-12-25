@@ -10,30 +10,47 @@ series automatically, so you can compare their photos and keep the best.
 How series are found
 --------------------
 
-Photos are taken in capture order. A photo joins the current **series**
-(time group) while the pause since the previous photo is at most
-**10 minutes** and, when both have GPS, they are less than **200 m**
-apart. A series is then split into subject, pose, view angle and
-camera-settings **leaves** (:ref:`features-series-hierarchy`). Inside a
-pose, photos belong to one view angle when they **look alike**: their
-perceptual hashes differ by at most **16 bits**
-(:doc:`/reference/similarity`), or, once the CLIP model has analyzed them,
-their image embeddings are at least **0.87** similar
-(:ref:`features-ai-embeddings`). Embeddings recognize zoomed-in and
-reframed retakes that hashes miss
-(:repo:`spikes/series/results.md`). A single odd frame (someone walking
-through the shot) stays when the next photo looks like the series again.
-A series has at least two photos; photos without a capture date are never
-in a series.
+Picturesque looks at every two consecutive photos and asks whether they
+belong together (:doc:`ADR-0023 </architecture/decisions/0023-smart-series>`):
 
-Until a photo has been analyzed, it is grouped by time alone. Series are
+- **Rhythm.** A pause counts as long or short against the pauses around it.
+  After a burst at ten photos a second, two seconds are a break; in slow
+  work, twenty seconds may not be.
+- **Content.** Photos that look alike stay together, others part. They are
+  compared by perceptual hash (:doc:`/reference/similarity`) and, once the
+  CLIP model has analyzed them, by image embedding
+  (:ref:`features-ai-embeddings`), relative to how alike the photos of that
+  part of the shoot are anyway. A single odd frame (someone walking through
+  the shot) stays when the next photo looks like the series again.
+
+A pause of more than **10 minutes**, or a move of more than **200 m** when
+both photos have GPS, always starts a new series. A series has at least two
+photos; photos without a capture date join one only by hand.
+
+Until a photo has been analyzed, it is grouped by rhythm alone. Series are
 updated in the background as analysis progresses and after each import
 (:ref:`features-library-analysis`).
+
+.. _features-series-likeliness:
+
+Likeliness
+----------
+
+Each series has a **likeliness**: how surely its photos belong together. It
+is high for a burst of one scene and lower when a pause or a change of
+content inside the series was a close call, so a low value shows where to
+look first. One weak place lowers it, even in a long series. Series you
+merged or split yourself are judged the same way: the value says what the
+photos look like, not whether you were right.
 
 .. _features-series-hierarchy:
 
 Groups, subjects and poses
 --------------------------
+
+This section describes the other way of grouping, **Fixed pause**
+(**Settings → Series → Group photos by**). Smart series are not split
+further: each is one frame with one best photo.
 
 Design: :doc:`ADR-0019 </architecture/decisions/0019-hierarchical-series>`.
 A series is a tree: **time group**, then **subject** (Person, Animal or
@@ -80,10 +97,16 @@ View and camera-settings levels take no corrections. Settings:
 Adjusting the thresholds
 ------------------------
 
-In **Settings → Series**, set the longest pause, the distance that
-starts a new series, the pose and view-angle tolerances and the
-similarity limit (:ref:`reference-settings-series`). Series are
-regrouped as soon as you save.
+In **Settings → Series**, choose how photos are grouped:
+
+- **Smart (rhythm and content)**, the default. A slider goes from *Fewer,
+  larger series* to *More, smaller series*.
+- **Fixed pause.** Set the longest pause, the distance that starts a new
+  series, the pose and view-angle tolerances and the similarity limit. The
+  pause and the distance also limit smart series.
+
+Series are regrouped as soon as you save
+(:ref:`reference-settings-series`).
 
 The best photo
 --------------
@@ -142,18 +165,35 @@ sharpness when there are faces, averaged with the aesthetic score when
 there is one, and lowered for closed eyes as above. The loupe shows it as
 **Score**, and **Best quality first** sorts by it.
 
+.. _features-series-correcting:
+
 Correcting series
 -----------------
 
-When the automatic grouping is wrong, mark a photo:
+When the automatic grouping is wrong, change it yourself:
+
+- **Merge** series, single photos or both into one series. They need not be
+  next to each other in time, and undated photos can be included.
+- **Split** a series in two, before a photo you choose or where its photos
+  differ most.
+- **Back to automatic grouping** returns the photos of a series you made to
+  the automatic grouping.
+
+A series made by hand stays as it is when photos are analyzed again, others
+are imported or the settings change, in both ways of grouping. Photos before
+and after it are never joined across it, and the other series keep their
+boundaries. Its best photo is chosen like that of any series, and a best
+photo you chose before still wins. Each change can be undone exactly.
+
+You can also correct a single photo:
 
 - **Split:** the photo starts a new series.
 - **Join:** the photo belongs to the series of the photo before it, even
   if it was taken later or looks different.
 
-Corrections are saved per photo and applied every time series are
-recomputed, so they survive re-analysis, new imports and threshold
-changes. Removing a correction returns that photo to automatic grouping.
+These corrections are saved per photo and applied every time series are
+recomputed. Removing one returns that photo to automatic grouping. On a
+photo of a series made by hand, split and join change that series instead.
 
 In the Library, select a photo and press **S** to split before it or
 **J** to join it to the photo taken before it; pressing the same key again
@@ -164,24 +204,25 @@ Series in the grid
 
 In the Library timeline (sorted by capture time, the default):
 
-- Series come in time order, by the start of their time group; inside a
-  series the photos are ordered by the hierarchy: people, then animals,
-  then everything else; within a subject by pose, view angle and camera
-  settings, then by capture time. A series is therefore never split by the
-  photos of another series, and a pose's photos sit together.
-- The photos of a series sit inside a **blue frame**. Inside it every
-  sub-series (a pose, a view, a set of camera settings) has a frame of its
-  own in another color: green, yellow, orange, pink, purple, teal. People
-  and animals take the color from the pose number, so the same pose keeps
-  its color across views and settings; the label's left edge repeats it.
-  When a series continues on the next row, the frame's edge there is
-  dashed and open.
-- The best photo has a **green border** and a star badge. Rejected
+- Series come in time order, by their start; inside a smart series, or one
+  made by hand, the photos are in capture order. With a fixed pause they
+  are ordered by the hierarchy: people, then animals, then everything else;
+  within a subject by pose, view angle and camera settings, then by capture
+  time. A series is therefore never split by the photos of another series,
+  and a pose's photos sit together.
+- Each series has a **card** of its own, on its own line, with its size, its
+  likeliness and what you can do with it (:ref:`features-library-cards`).
+  With a fixed pause, every sub-series inside it (a pose, a view, a set of
+  camera settings) has a colored frame. People and animals take the color
+  from the pose number, so the same pose keeps its color across views and
+  settings; the label's left edge repeats it. When a sub-series continues on
+  the next row, the frame's edge there is dashed and open.
+- The best photo has a **gold border** and a **★ Best** label. Rejected
   photos stay dimmed.
 - The loupe shows a ribbon of the whole series and can show the best photo
   beside the current one (**V**, :ref:`features-library-loupe`).
-- Press **C** to compare the photos of the selected photo's series side by
-  side, best first (:ref:`features-compare`).
+- Press **C** to compare the best photo with the others of its series, one
+  after the other (:ref:`features-compare`).
 - Press **B** to make the selected photo (or the photo in the loupe) the
   best of its series; press it again on that photo to withdraw the choice
   (:doc:`/reference/keyboard-shortcuts`).

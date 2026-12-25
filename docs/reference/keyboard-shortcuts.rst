@@ -2,8 +2,8 @@ Keyboard Shortcuts
 ==================
 
 Shortcuts work in the Library tab, both in the timeline and in the loupe.
-They are ignored while typing in a text field. On macOS use ⌘ where Ctrl
-is listed.
+They are ignored while typing in a text field (Ctrl+A then selects its
+text). On macOS use ⌘ where Ctrl is listed.
 
 In the app, press **?** (or click **Help** in the header) to see these
 shortcuts, with links to the Getting Started guides and this
@@ -46,7 +46,7 @@ to every selected photo.
      - Reject all suggested rejects of the selected photo's series; Ctrl+Z
        undoes it (:ref:`features-library-suggested-rejects`)
    * - Ctrl+Z
-     - Undo the last change
+     - Undo the last change: a decision, or merging or splitting series
    * - Ctrl+Shift+Z, Ctrl+Y
      - Redo
 
@@ -66,6 +66,11 @@ Timeline
      - Extend the selection
    * - Home / End
      - First / last photo
+   * - Ctrl+A
+     - Select every photo in view, also those not loaded yet
+   * - Space
+     - Open the selected photo in the loupe, or the first one on screen when
+       none is selected; Space again closes it
    * - Enter
      - Open the selected photo in the loupe
    * - Esc
@@ -75,6 +80,9 @@ Timeline
    * - C
      - Compare the selected photos, or the selected photo's series
        (:ref:`features-compare`)
+   * - M
+     - Merge the selected series and photos into one series
+       (:ref:`features-library-regroup`)
    * - S
      - Split the series before the selected photo; again to undo
    * - J
@@ -83,19 +91,53 @@ Timeline
    * - Shift+S, Shift+J
      - Split or join at the pose level; ignored on photos without a pose
        (:ref:`features-series-hierarchy`)
+   * - Right-click, or the menu key
+     - Everything that can be done with the photo or its series. In the
+       menu, ↑ ↓ move, Enter chooses and Esc closes.
 
 Loupe
 -----
 
 ← → move between photos, ↑ picks and ↓ rejects, Z zooms, I toggles the information panel,
 R switches between the RAW and the JPEG of a pair, V shows the best photo of
-the series beside this one (and hides it again), Esc
-closes; the culling keys above apply to the photo shown, and with
+the series beside this one (and hides it again), Space and Esc
+close; the culling keys above apply to the photo shown, and with
 **Auto-advance** on every decision moves to the next undecided photo of
 the same series (best first), then to the next series. See
 :ref:`features-library-loupe`.
 
 Compare
 -------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - Action
+   * - ← →
+     - Previous / next candidate
+   * - Home / End
+     - First / last candidate
+   * - Enter
+     - Make the candidate your pick
+   * - Space
+     - Flip through the candidates, or stop
+   * - [ and ]
+     - Flip slower / faster
+   * - L
+     - Side by side or four up
+   * - Z
+     - Zoom all photos to 100% together, or fit them
+   * - Shift + arrow
+     - Move all photos while zoomed
+   * - P or ↑, X or ↓, U, 0 – 5
+     - Pick, reject, unflag, rate the active photo
+   * - B
+     - Make the active photo the best of its series
+   * - Ctrl+Z, Ctrl+Shift+Z
+     - Undo, redo
+   * - Esc
+     - Back to the timeline
 
 See :ref:`features-compare`.

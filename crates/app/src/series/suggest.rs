@@ -64,6 +64,8 @@ mod tests {
             members: ids,
             best: PhotoId(best),
             best_chosen: false,
+            likeliness: None,
+            edited: false,
         }
     }
 

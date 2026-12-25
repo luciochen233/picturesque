@@ -1,18 +1,24 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { i18n, t } from "../i18n";
+  import { menuPoint } from "../components/menu";
   import {
+    cardsOf,
     computeLayout,
     rowTopOf,
-    seriesSegments,
     visibleRows,
     type Layout,
     type Section,
   } from "./layout";
-  import type { Selection } from "./selection.svelte";
+  import GroupHeader from "./GroupHeader.svelte";
+  import type { GroupRun } from "./groups";
+  import type { ClickKeys, Selection } from "./selection.svelte";
+  import SeriesFrames from "./SeriesFrames.svelte";
+  import type { MenuTarget } from "./series-menu";
+  import { stackOf } from "./stack";
   import type { LibraryStore } from "./store.svelte";
-  import type { PhotoSummary } from "../api";
   import Tile from "./Tile.svelte";
-  import { leafColor, opensLeaf, seriesLabel } from "./series-label";
+  import { hasLeaves, leafColor, opensLeaf, seriesLabel } from "./series-label";
 
   interface Props {
     store: LibraryStore;
@@ -21,16 +27,24 @@
     onopen?: (index: number) => void;
     /** Called with the current layout, for keyboard navigation. */
     onlayout?: (layout: Layout) => void;
-    /** Called with the ids of the loaded photos on screen. */
-    onvisible?: (photoIds: number[]) => void;
+    /** Called with the ids of the loaded photos on screen, and the index
+     * of the first one. */
+    onvisible?: (photoIds: number[], first: number) => void;
     /** Whether series are stacked to their best photo. */
     stacked?: boolean;
     /** Stacked series the user expanded. */
     expanded?: ReadonlySet<number>;
-    /** The stack button of a series was pressed. */
-    onstack?: (seriesId: number) => void;
+    /** The stack button of a series was pressed, on photo `photoId`. */
+    onstack?: (seriesId: number, photoId: number) => void;
     /** Show quality scores on tiles. */
     showQuality?: boolean;
+    /** The header of a series was clicked. */
+    onselectrun?: (run: GroupRun, keys: ClickKeys) => void;
+    /** Compare or Split was pressed on the header of a series. */
+    oncompare?: (seriesId: number) => void;
+    onsplit?: (seriesId: number) => void;
+    /** A photo or a series was right-clicked at a point of the window. */
+    onmenu?: (target: MenuTarget, at: { x: number; y: number }) => void;
   }
 
   let {
@@ -43,16 +57,21 @@
     expanded = new Set(),
     onstack,
     showQuality = false,
+    onselectrun,
+    oncompare,
+    onsplit,
+    onmenu,
   }: Props = $props();
 
   // Leaves room for series frames between tiles.
   const GAP = 12;
-  /** How far the frame of a whole series reaches around its tiles. */
-  const FRAME = 5;
-  /** The same for the frame of a sub-series (pose, view, settings). */
-  const LEAF = 2;
   const HEADER = 44;
+  /** Between a card's edge and its tiles, and between cards. */
+  const CARD_PAD = 12;
+  const CARD_GAP = 28;
   const OVERSCAN = 600;
+  /** Below this width, headers show only the icons of their actions. */
+  const NARROW = 760;
 
   let viewport: HTMLDivElement | undefined = $state();
   let width = $state(0);
@@ -60,12 +79,21 @@
   let scrollTop = $state(0);
 
   const computed = $derived(
-    computeLayout(store.sections, {
-      width: Math.max(0, width),
-      minTile: 180,
-      gap: GAP,
-      headerHeight: HEADER,
-    }),
+    computeLayout(
+      store.sections,
+      {
+        width: Math.max(0, width),
+        minTile: 180,
+        gap: GAP,
+        headerHeight: HEADER,
+      },
+      store.runs && {
+        runs: store.runs,
+        headerHeight: HEADER,
+        gap: CARD_GAP,
+        pad: CARD_PAD,
+      },
+    ),
   );
   $effect(() => {
     onlayout?.(computed);
@@ -73,6 +101,8 @@
   const rows = $derived(
     visibleRows(computed.rows, scrollTop, height, OVERSCAN),
   );
+  // Whole cards, however few of their rows are on screen.
+  const cards = $derived(cardsOf(rows));
 
   $effect(() => {
     if (!viewport) return;
@@ -97,24 +127,46 @@
   $effect(() => {
     if (!onvisible) return;
     const ids: number[] = [];
+    let first = -1;
     for (const r of visibleRows(computed.rows, scrollTop, height, 0))
       if (r.kind === "tiles")
         for (let i = r.start; i < r.end; i++) {
           const photo = store.photos[i];
-          if (photo) ids.push(photo.id);
+          if (!photo) continue;
+          if (first < 0) first = i;
+          ids.push(photo.id);
         }
-    onvisible(ids);
+    onvisible(ids, Math.max(0, first));
   });
 
-  // Keep the focused photo in view.
+  /** The photo last kept in view, and where its row was. */
+  let kept: { id: number | undefined; top: number } | null = null;
+
+  // Keep the focused photo in view. When only the layout changed (a
+  // refresh), the view follows a photo that was on screen, but does not
+  // jump back to one the user scrolled away from.
   $effect(() => {
     const focus = selection.focus;
-    if (focus === null || !viewport) return;
-    const top = rowTopOf(computed.rows, focus);
-    if (top === null) return;
-    if (top < viewport.scrollTop) viewport.scrollTop = top - HEADER;
-    else if (top + computed.tile > viewport.scrollTop + height)
-      viewport.scrollTop = top + computed.tile - height + GAP;
+    const { rows, tile } = computed;
+    if (!viewport) return;
+    const top = focus === null ? null : rowTopOf(rows, focus);
+    const before = kept;
+    if (focus === null || top === null) {
+      kept = null;
+      return;
+    }
+    kept = { id: untrack(() => store.photos[focus]?.id), top };
+    const { scrollTop: from, clientHeight } = viewport;
+    if (
+      before &&
+      before.id === kept.id &&
+      kept.id !== undefined &&
+      (before.top + tile <= from || before.top >= from + clientHeight)
+    )
+      return;
+    if (top < from) viewport.scrollTop = top - HEADER;
+    else if (top + tile > from + clientHeight)
+      viewport.scrollTop = top + tile - clientHeight + GAP;
   });
 
   let frame = 0;
@@ -139,28 +191,33 @@
     return dayFormat.format(new Date(y!, (m ?? 1) - 1, d ?? 1));
   }
 
-  const seriesOf = (index: number) => store.photos[index]?.series_id ?? null;
-  /** Only photos of a series with several photos have sub-series frames. */
-  const leafOf = (index: number) => {
-    const photo = store.photos[index];
-    return photo && photo.series_size > 1 ? photo.leaf_id : null;
-  };
+  const keysOf = (e: MouseEvent): ClickKeys => ({
+    shift: e.shiftKey,
+    toggle: e.ctrlKey || e.metaKey,
+  });
 
-  /** The stack button of a tile: on every stacked series' visible photo,
-   * and on the best photo of an expanded one. */
-  function stackOf(photo: PhotoSummary) {
-    if (!stacked || photo.series_id === null || photo.series_size < 2)
-      return null;
-    const open = expanded.has(photo.series_id);
-    if (open && !photo.best_in_series) return null;
-    return { count: photo.series_size, expanded: open };
+  /** Whether every photo of a run is selected. */
+  const isSelected = ({ start, group }: GroupRun) =>
+    selection.hasRange(start, start + group.count - 1);
+
+  /** The button in a series' header that shows its stacked photos or stacks
+   * them again, when there is anything to show. */
+  function stackRun({ group }: GroupRun) {
+    const id = group.series_id;
+    if (!stacked || id === null) return undefined;
+    if (!expanded.has(id) && group.count === group.size) return undefined;
+    return () => onstack?.(id, id);
   }
 
-  function select(index: number, e: MouseEvent) {
-    selection.click(index, {
-      shift: e.shiftKey,
-      toggle: e.ctrlKey || e.metaKey,
-    });
+  // The web view's own menu (Reload, Save image) has no place here.
+  function oncontextmenu(e: MouseEvent) {
+    e.preventDefault();
+    const at = e.target instanceof Element ? e.target : null;
+    const tile = at?.closest<HTMLElement>("[data-index]")?.dataset.index;
+    const card = at?.closest<HTMLElement>("[data-card]")?.dataset.card;
+    const index = Number(tile ?? card);
+    if (tile !== undefined || card !== undefined)
+      onmenu?.({ index, header: tile === undefined }, menuPoint(e));
   }
 </script>
 
@@ -168,10 +225,23 @@
   class="viewport"
   bind:this={viewport}
   {onscroll}
+  {oncontextmenu}
   data-testid="timeline"
+  role="presentation"
   tabindex="-1"
 >
   <div class="canvas" style:height={`${computed.height}px`}>
+    {#each cards as card (card.run.start)}
+      <div
+        class="card"
+        class:selected={isSelected(card.run)}
+        style:top={`${card.top}px`}
+        style:height={`${card.height}px`}
+        data-testid="series-card"
+        data-series-id={card.run.group.series_id}
+        data-card={card.run.start}
+      ></div>
+    {/each}
     {#each rows as row (row.kind + row.top)}
       {#if row.kind === "header"}
         <div
@@ -185,61 +255,73 @@
           <span class="muted">
             {[
               ...store.places(row.section),
-              `${row.section.count} photo${row.section.count === 1 ? "" : "s"}`,
+              t("count.photos", { count: row.section.count }),
             ].join(" · ")}
           </span>
         </div>
+      {:else if row.kind === "group"}
+        {@const { run } = row.card}
+        {@const seriesId = run.group.series_id}
+        <div
+          class="group"
+          style:top={`${row.top}px`}
+          style:height={`${row.height}px`}
+          data-card={run.start}
+        >
+          <GroupHeader
+            group={run.group}
+            selected={isSelected(run)}
+            narrow={width < NARROW}
+            onselect={(e) => onselectrun?.(run, keysOf(e))}
+            oncompare={() => seriesId !== null && oncompare?.(seriesId)}
+            onsplit={() => seriesId !== null && onsplit?.(seriesId)}
+            onmenu={(at) => onmenu?.({ index: run.start, header: true }, at)}
+            onstack={stackRun(run)}
+            expanded={seriesId !== null && expanded.has(seriesId)}
+          />
+        </div>
       {:else}
-        <div class="row" style:top={`${row.top}px`} style:gap={`${GAP}px`}>
-          {#each seriesSegments(row.start, row.end, seriesOf, computed.tile, GAP) as segment (segment.left)}
-            <div
-              class="series-frame"
-              class:open-start={segment.openStart}
-              class:open-end={segment.openEnd}
-              style:left={`${segment.left - FRAME}px`}
-              style:top={`${-FRAME}px`}
-              style:width={`${segment.width + 2 * FRAME}px`}
-              style:height={`${computed.tile + 2 * FRAME}px`}
-              data-testid="series-frame"
-              data-series-id={segment.seriesId}
-            ></div>
-          {/each}
-          {#each seriesSegments(row.start, row.end, leafOf, computed.tile, GAP) as segment (segment.left)}
-            {@const photo = store.photos[segment.first]}
-            <div
-              class="leaf-frame"
-              class:open-start={segment.openStart}
-              class:open-end={segment.openEnd}
-              style:--leaf={photo ? `var(--leaf-${leafColor(photo)})` : null}
-              style:left={`${segment.left - LEAF}px`}
-              style:top={`${-LEAF}px`}
-              style:width={`${segment.width + 2 * LEAF}px`}
-              style:height={`${computed.tile + 2 * LEAF}px`}
-              data-testid="leaf-frame"
-              data-leaf-id={segment.seriesId}
-            ></div>
-          {/each}
+        <div
+          class="row"
+          style:top={`${row.top}px`}
+          style:left={`${computed.inset}px`}
+          style:gap={`${GAP}px`}
+          data-card={row.card?.run.start}
+        >
+          <SeriesFrames
+            photos={store.photos}
+            start={row.start}
+            end={row.end}
+            tile={computed.tile}
+            gap={GAP}
+            series={store.runs === null}
+          />
           <!-- Keyed by photo too: a reused <img> keeps showing the previous
                photo until the new thumbnail has loaded. -->
           {#each { length: row.end - row.start } as _, k (`${row.start + k}:${store.photos[row.start + k]?.id}`)}
             {@const index = row.start + k}
             {@const photo = store.photos[index]}
             {#if photo}
+              {@const leaves = hasLeaves(photo)}
               <Tile
                 {photo}
+                {index}
                 size={computed.tile}
                 selected={selection.has(index)}
                 focused={selection.focus === index}
-                onclick={(e) => select(index, e)}
+                onclick={(e) => selection.click(index, keysOf(e))}
                 ondblclick={() => onopen?.(index)}
                 ontoggle={() => selection.click(index, { toggle: true })}
                 selecting={selection.size > 1}
-                stack={stackOf(photo)}
+                stack={stackOf(photo, stacked, expanded)}
                 {showQuality}
-                label={seriesLabel(photo, opensLeaf(store.photos, index))}
-                leaf={photo.series_size > 1 ? leafColor(photo) : null}
+                label={leaves
+                  ? seriesLabel(photo, opensLeaf(store.photos, index))
+                  : null}
+                leaf={leaves ? leafColor(photo) : null}
                 onstack={() =>
-                  photo.series_id !== null && onstack?.(photo.series_id)}
+                  photo.series_id !== null &&
+                  onstack?.(photo.series_id, photo.id)}
               />
             {:else}
               <div
@@ -269,11 +351,25 @@
     position: relative;
   }
 
+  .card,
   .header,
+  .group,
   .row {
     position: absolute;
     left: 0;
     right: 0;
+  }
+
+  /* A series: one raised card around its header and every row. */
+  .card {
+    border: 1px solid var(--group-border);
+    border-radius: 12px;
+    background: var(--group);
+  }
+
+  .card.selected {
+    border-color: var(--info);
+    box-shadow: 0 0 0 1px var(--info);
   }
 
   .header {
@@ -296,40 +392,6 @@
 
   .row {
     display: flex;
-  }
-
-  .series-frame,
-  .leaf-frame {
-    position: absolute;
-    pointer-events: none;
-    border-radius: 10px;
-  }
-
-  /* The whole series: blue, with a faint wash. */
-  .series-frame {
-    border: 2px solid var(--series);
-    background: color-mix(in srgb, var(--series) 8%, transparent);
-  }
-
-  /* A sub-series: its own hue, hugging its photos. */
-  .leaf-frame {
-    border: 2px solid var(--leaf);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--leaf) 12%, transparent);
-  }
-
-  .series-frame.open-start,
-  .leaf-frame.open-start {
-    border-left-style: dashed;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-  }
-
-  .series-frame.open-end,
-  .leaf-frame.open-end {
-    border-right-style: dashed;
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
   }
 
   .placeholder {

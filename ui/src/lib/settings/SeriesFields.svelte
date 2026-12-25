@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SeriesGrouping } from "../api";
   import { T, t, type MessageKey } from "../i18n";
   const WEIGHT_LABELS = {
     sharpness: "settings.series.weight.sharpness",
@@ -11,6 +12,10 @@
   type RankWeights = Record<keyof typeof WEIGHT_LABELS, number>;
 
   interface Props {
+    /** How photos are grouped into series. */
+    grouping: SeriesGrouping;
+    /** How readily smart grouping starts a new series, 0–100. */
+    tightness: number;
     /** Longest pause between shots of a series, in seconds. */
     maxGap: number;
     /** Similarity limit, in bits of the perceptual hash. */
@@ -30,6 +35,8 @@
   }
 
   let {
+    grouping = $bindable(),
+    tightness = $bindable(),
     maxGap = $bindable(),
     maxDistance = $bindable(),
     gpsJump = $bindable(),
@@ -45,63 +52,90 @@
 <fieldset class="field series">
   <legend class="label">{t("settings.series.title")}</legend>
   <label class="inline">
-    {t("settings.series.maxGap")}
-    <input
-      type="number"
-      min="1"
-      max="86400"
-      bind:value={maxGap}
-      data-testid="series-max-gap"
-    />
-    {t("settings.series.seconds")}
+    {t("settings.series.grouping")}
+    <select bind:value={grouping} data-testid="series-grouping">
+      <option value="smart">{t("settings.series.grouping.smart")}</option>
+      <option value="pause">{t("settings.series.grouping.pause")}</option>
+    </select>
   </label>
-  <label class="inline">
-    {t("settings.series.maxDistance")}
-    <input
-      type="number"
-      min="0"
-      max="32"
-      bind:value={maxDistance}
-      data-testid="series-max-distance"
-    />
-    {t("settings.series.bits")}
-  </label>
-  <label class="inline">
-    {t("settings.series.gpsJump")}
-    <input
-      type="number"
-      min="10"
-      max="100000"
-      bind:value={gpsJump}
-      data-testid="series-gps-jump"
-    />
-    {t("settings.series.metres")}
-  </label>
-  <label class="inline">
-    {t("settings.series.pose")}
-    <input
-      type="number"
-      min="1"
-      max="90"
-      bind:value={poseDeg}
-      data-testid="series-pose-deg"
-    />
-    {t("settings.series.poseUnit")}
-  </label>
-  <label class="inline">
-    {t("settings.series.view")}
-    <input
-      type="number"
-      min="1"
-      max="90"
-      bind:value={viewDeg}
-      data-testid="series-view-deg"
-    />
-    {t("settings.series.viewUnit")}
-  </label>
-  <p class="hint muted">
-    {t("settings.series.hint")}
-  </p>
+  {#if grouping === "smart"}
+    <div class="slider">
+      <span id="series-fewer">{t("settings.series.fewer")}</span>
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="5"
+        bind:value={tightness}
+        aria-label={t("settings.series.tightness")}
+        aria-describedby="series-fewer series-more"
+        data-testid="series-tightness"
+      />
+      <span id="series-more">{t("settings.series.more")}</span>
+    </div>
+    <p class="hint muted">
+      {t("settings.series.smartHint", { seconds: maxGap, metres: gpsJump })}
+    </p>
+  {:else}
+    <label class="inline">
+      {t("settings.series.maxGap")}
+      <input
+        type="number"
+        min="1"
+        max="86400"
+        bind:value={maxGap}
+        data-testid="series-max-gap"
+      />
+      {t("settings.series.seconds")}
+    </label>
+    <label class="inline">
+      {t("settings.series.maxDistance")}
+      <input
+        type="number"
+        min="0"
+        max="32"
+        bind:value={maxDistance}
+        data-testid="series-max-distance"
+      />
+      {t("settings.series.bits")}
+    </label>
+    <label class="inline">
+      {t("settings.series.gpsJump")}
+      <input
+        type="number"
+        min="10"
+        max="100000"
+        bind:value={gpsJump}
+        data-testid="series-gps-jump"
+      />
+      {t("settings.series.metres")}
+    </label>
+    <label class="inline">
+      {t("settings.series.pose")}
+      <input
+        type="number"
+        min="1"
+        max="90"
+        bind:value={poseDeg}
+        data-testid="series-pose-deg"
+      />
+      {t("settings.series.poseUnit")}
+    </label>
+    <label class="inline">
+      {t("settings.series.view")}
+      <input
+        type="number"
+        min="1"
+        max="90"
+        bind:value={viewDeg}
+        data-testid="series-view-deg"
+      />
+      {t("settings.series.viewUnit")}
+    </label>
+    <p class="hint muted">
+      {t("settings.series.hint")}
+    </p>
+  {/if}
   <span class="label">{t("settings.series.best")}</span>
   <div class="weights">
     {#each ["sharpness", "exposure", "noise", "aesthetic"] as const as key (key)}
@@ -187,6 +221,18 @@
 
   .inline input {
     width: 5rem;
+  }
+
+  .slider {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+  }
+
+  .slider input {
+    flex: 0 1 14rem;
+    min-width: 6rem;
   }
 
   .weights {

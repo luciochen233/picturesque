@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use picturesque_core::photo::PairView;
 use picturesque_core::ranking::RankWeights;
-use picturesque_core::series::{GroupSettings, HierarchySettings, SeriesThresholds};
+use picturesque_core::series::{GroupSettings, HierarchySettings, SeriesThresholds, SmartSettings};
 use picturesque_core::template::PathTemplate;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -252,6 +252,12 @@ impl SettingsService {
                 return Err(SettingsError::Invalid(format!(
                     "The similarity limit for series must be 0–32, got {}.",
                     series.max_distance
+                )));
+            }
+            if series.tightness > 100 {
+                return Err(SettingsError::Invalid(format!(
+                    "How readily a new series starts must be 0–100, got {}.",
+                    series.tightness
                 )));
             }
             settings.series = series;

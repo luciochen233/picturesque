@@ -2,6 +2,9 @@ import { cleanup, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PhotoSummary } from "../api";
 import Tile from "./Tile.svelte";
+import badgesSource from "./TileBadges.svelte?raw";
+import framesSource from "./SeriesFrames.svelte?raw";
+import headerSource from "./GroupHeader.svelte?raw";
 import tileSource from "./Tile.svelte?raw";
 
 afterEach(cleanup);
@@ -98,11 +101,47 @@ describe("Tile suggested reject", () => {
   });
 });
 
+describe("Tile in a series", () => {
+  function show(p: PhotoSummary, props = {}) {
+    render(Tile, {
+      photo: p,
+      size: 200,
+      selected: false,
+      focused: false,
+      onclick: () => {},
+      ondblclick: () => {},
+      ...props,
+    });
+  }
+
+  it("labels the best photo, in words too", () => {
+    show(photo({ series_id: 1, best_in_series: true }));
+    expect(screen.getByTestId("best-mark")).toHaveTextContent("Best");
+    cleanup();
+    show(photo({ series_id: 1 }));
+    expect(screen.queryByTestId("best-mark")).toBeNull();
+  });
+
+  it("counts what is behind it, and offers the whole series", () => {
+    show(photo({ series_id: 1 }), {
+      stack: { count: 4, total: 9, expanded: false },
+    });
+    const stack = screen.getByTestId("stack-toggle");
+    expect(stack).toHaveTextContent(/^4$/);
+    expect(stack).toHaveAccessibleName("Show all 9 photos of this series");
+  });
+});
+
 describe("Tile styles", () => {
   // WebKitGTK repaints every filtered tile on any change; with thousands of
   // photos the app froze and ran out of memory (#192).
-  it("use no CSS filters", () => {
-    const style = tileSource.slice(tileSource.indexOf("<style>"));
+  it.each([
+    ["Tile", tileSource],
+    ["TileBadges", badgesSource],
+    ["SeriesFrames", framesSource],
+    ["GroupHeader", headerSource],
+  ])("use no CSS filters in %s", (_name, source) => {
+    const style = source.slice(source.indexOf("<style>"));
     expect(style).not.toMatch(/(^|[^-])filter\s*:/m);
     expect(style).not.toMatch(/backdrop-filter\s*:/);
   });

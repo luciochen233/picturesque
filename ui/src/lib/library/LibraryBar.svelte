@@ -11,6 +11,7 @@
   import type { Culling } from "./culling.svelte";
   import type { Filters } from "./filters.svelte";
   import type { LibrarySearch } from "./library-search.svelte";
+  import type { Regroup } from "./regroup.svelte";
   import type { Selection } from "./selection.svelte";
   import type { SeriesActions } from "./series-actions.svelte";
   import type { SidecarProgress } from "./sidecars.svelte";
@@ -26,6 +27,7 @@
     selection: Selection;
     culling: Culling;
     series: SeriesActions;
+    regroup: Regroup;
     sidecars: SidecarProgress;
     analysis: AnalysisProgress;
     /** Ids of the selected photos that are loaded. */
@@ -51,6 +53,7 @@
     selection,
     culling,
     series,
+    regroup,
     sidecars,
     analysis,
     selectedIds,
@@ -64,6 +67,9 @@
     onclear,
     onsettings,
   }: Props = $props();
+
+  /** The rest of a large selection is still being loaded. */
+  const selecting = $derived(selectedIds.length < selection.size);
 </script>
 
 <div class="bar">
@@ -135,7 +141,9 @@
   {/if}
   {#if selection.size > 0}
     <span class="muted" data-testid="selection-count"
-      >{t("library.selected", { count: selection.size })}</span
+      >{t(selecting ? "library.selectedLoading" : "library.selected", {
+        count: selection.size,
+      })}</span
     >
   {/if}
   <div class="group" role="group" aria-label={t("library.view")}>
@@ -171,6 +179,16 @@
       data-testid="open-compare"
       ><Icon name="squares-2x2" /> {t("library.compare")}</button
     >
+    {#if regroup.mergeable}
+      <button
+        class="small"
+        onclick={() => void regroup.mergeSelected()}
+        disabled={regroup.working}
+        title={t("group.mergeTitle")}
+        data-testid="merge-series"
+        ><Icon name="link" /> {t("group.merge")}</button
+      >
+    {/if}
     <button
       class="small"
       class:primary={inFolder}
@@ -187,7 +205,7 @@
       photoIds={selectedIds}
       small
       label={t("library.reanalyze")}
-      disabled={selectedIds.length === 0}
+      disabled={selectedIds.length === 0 || selecting}
       title={t("library.reanalyzeTitle")}
     />
     {#if inFolder}

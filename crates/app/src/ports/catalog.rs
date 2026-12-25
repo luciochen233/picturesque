@@ -11,7 +11,7 @@ use picturesque_core::photo::{NewPhoto, Photo, PhotoId};
 use picturesque_core::ranking::Ranked;
 use picturesque_core::series::{EditLevel, SeriesEdit, Subject};
 
-use crate::library::{PhotoFacets, PhotoPage, PhotoQuery};
+use crate::library::{PhotoFacets, PhotoGroup, PhotoPage, PhotoQuery};
 
 /// A media file of a reject that was deleted for good, remembered by its
 /// hash so that importing it again is skipped (ADR-0018).
@@ -100,6 +100,11 @@ pub struct StoredSeries {
     pub best: PhotoId,
     /// Whether the user chose `best`.
     pub best_chosen: bool,
+    /// How likely the group's photos belong together, 0–1; `None` for a
+    /// group of one photo.
+    pub likeliness: Option<f32>,
+    /// Whether the user made the group by merging or splitting.
+    pub edited: bool,
 }
 
 /// What series grouping needs to know about a photo.
@@ -163,6 +168,11 @@ pub trait PhotoCatalog: Send + Sync {
     /// and `days` count only matching photos (they drive the timeline
     /// layout); the option lists always cover the whole library.
     fn facets(&self, filter: Option<&PhotoQuery>) -> Result<PhotoFacets, CatalogError>;
+
+    /// The photos matching `query` (already validated, sorted by capture
+    /// time) as runs that belong together, in the order of
+    /// [`Self::query`]; its cursor and page size are ignored.
+    fn groups(&self, query: &PhotoQuery) -> Result<Vec<PhotoGroup>, CatalogError>;
 
     /// Photos per camera, lens and camera focal length, by decision.
     fn gear_usage(&self) -> Result<crate::stats::GearUsage, CatalogError>;
@@ -269,6 +279,13 @@ pub trait PhotoCatalog: Send + Sync {
         level: EditLevel,
         edit: Option<SeriesEdit>,
     ) -> Result<(), CatalogError>;
+
+    /// Photos in series the user made, with the series' key.
+    fn series_assignments(&self) -> Result<Vec<(PhotoId, i64)>, CatalogError>;
+
+    /// Puts photos into the hand-made series with this key, or with `None`
+    /// back into the automatic grouping; all or none.
+    fn assign_series(&self, changes: &[(PhotoId, Option<i64>)]) -> Result<(), CatalogError>;
 
     /// Replaces all series: the leaves of every group.
     fn replace_series(&self, series: &[StoredSeries]) -> Result<(), CatalogError>;

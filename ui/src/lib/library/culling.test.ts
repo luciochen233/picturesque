@@ -151,4 +151,57 @@ describe("Culling", () => {
     expect(list.photos[0]!.flag).toBe("reject");
     expect(seen).toEqual([[7, 1], [7], [7]]);
   });
+
+  it("undoes other steps in order with the decisions", async () => {
+    const list = { photos: [photo(1)] };
+    const culling = new Culling(backend(list), list);
+    const done: string[] = [];
+    const step = (name: string) => ({
+      undo: async () => void done.push(`undo ${name}`),
+      redo: async () => void done.push(`redo ${name}`),
+    });
+
+    culling.record(step("merge"));
+    await culling.flag([0], "pick");
+    culling.record(step("split"));
+
+    // Pressed quickly: each waits for the one before it.
+    await Promise.all([culling.undo(), culling.undo(), culling.undo()]);
+    expect(done).toEqual(["undo split", "undo merge"]);
+    expect(list.photos[0]!.flag).toBe("unflagged");
+    expect(culling.canUndo).toBe(false);
+
+    await culling.redo();
+    expect(done.at(-1)).toBe("redo merge");
+    await culling.redo();
+    expect(list.photos[0]!.flag).toBe("pick");
+    expect(culling.canRedo).toBe(true);
+
+    culling.record(step("reset"));
+    expect(culling.canRedo).toBe(false);
+  });
+
+  it("keeps a step it could not undo", async () => {
+    const list = { photos: [photo(1)] };
+    const culling = new Culling(backend(list), list);
+    const undo = vi.fn().mockRejectedValueOnce(new Error("busy"));
+    culling.record({ undo, redo: async () => {} });
+
+    await culling.undo();
+    expect(culling.error).toBe("busy");
+    expect([culling.canUndo, culling.canRedo]).toEqual([true, false]);
+
+    undo.mockResolvedValueOnce(undefined);
+    await culling.undo();
+    expect([culling.canUndo, culling.canRedo]).toEqual([false, true]);
+  });
+
+  it("undoes a decision that is still being saved", async () => {
+    const list = { photos: [photo(1)] };
+    const culling = new Culling(backend(list), list);
+    void culling.flag([0], "pick");
+    await culling.undo();
+    expect(list.photos[0]!.flag).toBe("unflagged");
+    expect(culling.canRedo).toBe(true);
+  });
 });

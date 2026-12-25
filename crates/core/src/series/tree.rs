@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, HashMap};
 use super::exposure::{settings_key, settings_tag};
 use super::group::{GroupSettings, group_photos};
 use super::identity::{SAME_PERSON, cluster_people};
+use super::manual::{Assignments, manual_groups, without_manual};
 use super::pose::{PoseSig, cluster_poses};
+use super::rhythm::Timeline;
 use super::subject::Subject;
 use super::view::{look_views, person_views};
 use super::{SeriesEdit, SeriesInput};
@@ -56,11 +58,12 @@ impl EditLevel {
     }
 }
 
-/// The user's corrections, by level.
+/// The user's corrections, by level, and the series made by hand.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Edits {
     pub group: HashMap<PhotoId, SeriesEdit>,
     pub pose: HashMap<PhotoId, SeriesEdit>,
+    pub manual: Assignments,
 }
 
 impl Edits {
@@ -121,6 +124,10 @@ pub struct Group {
     pub id: PhotoId,
     /// Ordered by pose, view, settings.
     pub leaves: Vec<Leaf>,
+    /// How likely the photos belong together, 0–1; `None` for one photo.
+    pub likeliness: Option<f32>,
+    /// Whether the user made this series by merging or splitting.
+    pub edited: bool,
 }
 
 impl Group {
@@ -139,18 +146,32 @@ pub fn build_tree(
     edits: &Edits,
     settings: HierarchySettings,
 ) -> Vec<Group> {
-    let mut branches: Vec<Vec<&SeriesFacts>> = group_photos(photos, &edits.group, settings.group)
+    let timeline = Timeline::new(photos, settings.group);
+    let branches: Vec<Vec<&SeriesFacts>> = group_photos(photos, &edits.group, settings.group)
         .iter()
         .flat_map(|members| split_branches(members, settings))
         .collect();
-    branches.sort_by_key(|b| (b[0].input.captured, b[0].input.id));
-    branches
+    let mut groups: Vec<Group> = without_manual(branches, &edits.manual)
         .iter()
         .map(|members| Group {
             id: members[0].input.id,
             leaves: group_leaves(members, edits, settings),
+            likeliness: timeline.likeliness(members),
+            edited: false,
         })
-        .collect()
+        .collect();
+    groups.extend(manual_groups(photos, &edits.manual, &timeline));
+    sort_groups(&mut groups, photos);
+    groups
+}
+
+/// Orders groups by their first photo, undated ones last.
+pub(super) fn sort_groups(groups: &mut [Group], photos: &[SeriesFacts<'_>]) {
+    let order: HashMap<PhotoId, _> = photos
+        .iter()
+        .map(|p| (p.input.id, p.input.order()))
+        .collect();
+    groups.sort_by_key(|g| order.get(&g.id).copied());
 }
 
 /// A time group's photos by subject and, for people, by person; each in
@@ -243,6 +264,11 @@ pub(crate) mod test_support {
     use crate::similarity::{Hash64, Signature};
 
     pub fn facts_at(id: i64, seconds: i64) -> SeriesFacts<'static> {
+        shot_at(id, seconds * 1_000)
+    }
+
+    /// A photo taken `ms` milliseconds into the shoot.
+    pub fn shot_at(id: i64, ms: i64) -> SeriesFacts<'static> {
         let start = NaiveDate::from_ymd_opt(2026, 10, 12)
             .unwrap()
             .and_hms_opt(10, 0, 0)
@@ -250,7 +276,7 @@ pub(crate) mod test_support {
         SeriesFacts {
             input: SeriesInput {
                 id: PhotoId(id),
-                captured: Some(start + chrono::Duration::seconds(seconds)),
+                captured: Some(start + chrono::Duration::milliseconds(ms)),
                 signature: None,
                 embedding: None,
             },

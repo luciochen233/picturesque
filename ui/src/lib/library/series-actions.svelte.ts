@@ -8,7 +8,8 @@ import {
   type SeriesLevelView,
   type SeriesView,
 } from "../api";
-import type { Decided } from "./culling.svelte";
+import type { Decided, Step } from "./culling.svelte";
+import { runAt, type GroupRun } from "./groups";
 import type { LibraryCursor } from "./library-cursor.svelte";
 import type { Selection } from "./selection.svelte";
 import { chunks, openSuggestedRejects, rejectedNote } from "./suggestions";
@@ -29,18 +30,27 @@ export interface SeriesApi {
 export interface SeriesList {
   readonly photos: PhotoSummary[];
   readonly total: number;
+  readonly runs?: readonly GroupRun[] | null;
   refresh(): Promise<void>;
 }
 
-/** Rejects photos as one undoable step (the culling history). */
+/** The culling history: rejects photos as one undoable step, and records
+ * corrections of series. */
 export interface Rejecter {
   flagPhotos(photos: Decided[], flag: "reject"): Promise<void>;
+  record(step: Step): void;
+  during(work: Promise<unknown>): void;
 }
 
-/** A comparison to show: photo ids, the active one, series scores. */
+/** A comparison to show. */
 export interface CompareRequest {
+  /** Every photo of the series, or the selection in timeline order. */
   ids: number[];
+  /** The photo the others are compared with. */
+  pickId?: number;
+  /** The first photo to compare with it, when not simply the next one. */
   activeId?: number;
+  /** The ranking scores of a series. */
   scores?: Record<number, number | null>;
 }
 
@@ -85,9 +95,18 @@ export class SeriesActions {
   /** `s` / `j`: splits the series before the target photo, or joins it to
    * the photo taken before it; again removes the correction. Shift works
    * on the pose instead. */
-  async correct(
+  correct(
     edit: SeriesEditView,
     level: SeriesLevelView = "group",
+  ): Promise<void> {
+    const work = this.applyCorrection(edit, level);
+    this.culling().during(work);
+    return work;
+  }
+
+  private async applyCorrection(
+    edit: SeriesEditView,
+    level: SeriesLevelView,
   ): Promise<void> {
     const target = this.cursor.target();
     if (!target) return;
@@ -99,11 +118,20 @@ export class SeriesActions {
       this.error = t("library.posesOnly");
       return;
     }
+    /** Sets the correction and shows its effect. */
+    const apply = async (to: SeriesEditView | null) => {
+      await this.api.editSeries(photo.id, to, level);
+      await this.list.refresh();
+    };
     try {
       const current = await this.api.photoSeries(photo.id);
-      const set = level === "pose" ? current.pose_edit : current.edit;
-      await this.api.editSeries(photo.id, set === edit ? null : edit, level);
-      await this.list.refresh();
+      const was = level === "pose" ? current.pose_edit : current.edit;
+      const to = was === edit ? null : edit;
+      await apply(to);
+      this.culling().record({
+        undo: () => apply(was),
+        redo: () => apply(to),
+      });
       // A correction reorders the timeline: keep the focus on the photo.
       const at = this.list.photos.findIndex((p) => p?.id === photo.id);
       if (at >= 0 && at !== index && this.selection.focus === index)
@@ -113,36 +141,80 @@ export class SeriesActions {
     }
   }
 
-  /** `c`: compares the selected photos, or else the series of the target
-   * photo (best first). */
+  /** `c`: compares the selected photos, or else the whole series of the
+   * target photo. */
   async openCompare(): Promise<void> {
     this.error = null;
     this.note = null;
-    const { loupe } = this.cursor;
-    const photos = this.list.photos;
-    const focus = this.selection.focus;
-    const focusId =
-      (loupe !== null ? photos[loupe]?.id : undefined) ??
-      (focus !== null ? photos[focus]?.id : undefined);
-    if (loupe === null && this.selection.size >= 2) {
-      const ids = [...this.selection.selected]
+    const { selection, cursor } = this;
+    if (cursor.loupe === null && selection.size >= 2) {
+      const targets = await cursor.loadedTargets();
+      if (!targets) {
+        this.error = t("library.selectionChanged");
+        return;
+      }
+      const photos = targets
         .sort((a, b) => a - b)
-        .map((i) => photos[i]?.id)
-        .filter((id): id is number => id !== undefined);
-      this.compare = { ids, activeId: focusId };
+        .map((i) => this.list.photos[i])
+        .filter((p): p is PhotoSummary => !!p);
+      const series = this.wholeSeries(targets, photos);
+      if (series) return this.compareSeries(series.id);
+      const focus = selection.focus;
+      const from = focus === null ? undefined : this.list.photos[focus]?.id;
+      const pick =
+        photos.find((p) => p.best_in_series) ??
+        photos.find((p) => p.flag === "pick") ??
+        photos[0];
+      this.compare = {
+        ids: photos.map((p) => p.id),
+        pickId: pick?.id,
+        activeId:
+          from !== pick?.id && photos.some((p) => p.id === from)
+            ? from
+            : undefined,
+      };
       return;
     }
-    const photo = this.cursor.target()?.photo;
+    const photo = cursor.target()?.photo;
     if (!photo || photo.series_id === null) {
       this.error = t("library.compareNeeds");
       return;
     }
+    return this.compareSeries(photo.id, photo.id);
+  }
+
+  /** The first selected photo when exactly the visible photos of one
+   * series are selected: that compares the series, with its scores. */
+  private wholeSeries(
+    targets: number[],
+    photos: PhotoSummary[],
+  ): PhotoSummary | null {
+    const run = runAt(this.list.runs ?? null, targets[0] ?? -1);
+    const whole =
+      !!run &&
+      run.group.series_id !== null &&
+      run.start === targets[0] &&
+      run.group.count === targets.length &&
+      targets.at(-1) === run.start + run.group.count - 1;
+    return whole ? (photos[0] ?? null) : null;
+  }
+
+  /** Compares every photo of a photo's series with the best one, starting
+   * with `from` (the photo it was opened from). */
+  async compareSeries(photoId: number, from?: number): Promise<void> {
+    this.error = null;
+    this.note = null;
     try {
-      const series = await this.api.photoSeries(photo.id);
-      if (series.ranking.length < 2) return;
+      const series = await this.api.photoSeries(photoId);
+      if (series.photo_ids.length < 2) {
+        this.error = t("library.compareNeeds");
+        return;
+      }
+      const pickId = series.best_photo_id ?? series.photo_ids[0];
       this.compare = {
-        ids: series.ranking.map((r) => r.photo_id),
-        activeId: photo.id,
+        ids: series.photo_ids,
+        pickId,
+        activeId: from === pickId ? undefined : from,
         scores: Object.fromEntries(
           series.ranking.map((r) => [r.photo_id, r.score]),
         ),
@@ -177,6 +249,18 @@ export class SeriesActions {
         await this.culling().flagPhotos(rejects, "reject");
       this.note = rejectedNote(rejects.length);
     });
+  }
+
+  /** Makes a photo the best of its series. */
+  async makeBest(photoId: number): Promise<void> {
+    this.error = null;
+    this.note = null;
+    try {
+      await this.api.chooseBest(photoId, true);
+      await this.list.refresh();
+    } catch (e) {
+      this.error = ApiError.from(e).message;
+    }
   }
 
   /** `b`: makes the target photo the best of its series, or withdraws

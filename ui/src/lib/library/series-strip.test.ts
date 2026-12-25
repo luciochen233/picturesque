@@ -32,6 +32,8 @@ function series(over: Partial<SeriesView> = {}): SeriesView {
       { photo_id: 1, score: 0.6 },
       { photo_id: 2, score: 0.4 },
     ],
+    likeliness: 0.9,
+    edited: false,
     ...over,
   };
 }

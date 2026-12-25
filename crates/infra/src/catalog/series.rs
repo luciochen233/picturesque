@@ -1,5 +1,7 @@
 //! Series and their inputs on SQLite.
 
+use std::collections::HashMap;
+
 use chrono::NaiveDateTime;
 use picturesque_app::ports::catalog::{
     AnalyzerId, CatalogError, PhotoScore, SeriesPhoto, StoredSeries,
@@ -144,6 +146,44 @@ impl SqliteCatalog {
         Ok(())
     }
 
+    pub(super) fn load_series_assignments(&self) -> Result<Vec<(PhotoId, i64)>, CatalogError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT photo_id, group_key FROM series_assignment ORDER BY photo_id")
+            .map_err(storage)?;
+        stmt.query_map([], |row| Ok((PhotoId(row.get(0)?), row.get(1)?)))
+            .map_err(storage)?
+            .collect::<Result<_, _>>()
+            .map_err(storage)
+    }
+
+    pub(super) fn save_series_assignments(
+        &self,
+        changes: &[(PhotoId, Option<i64>)],
+    ) -> Result<(), CatalogError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(storage)?;
+        {
+            let mut set = tx
+                .prepare(
+                    "INSERT INTO series_assignment (photo_id, group_key) VALUES (?1, ?2)
+                     ON CONFLICT (photo_id) DO UPDATE SET group_key = excluded.group_key",
+                )
+                .map_err(storage)?;
+            let mut clear = tx
+                .prepare("DELETE FROM series_assignment WHERE photo_id = ?1")
+                .map_err(storage)?;
+            for (id, key) in changes {
+                match key {
+                    Some(key) => set.execute(params![id.0, key]),
+                    None => clear.execute(params![id.0]),
+                }
+                .map_err(storage)?;
+            }
+        }
+        tx.commit().map_err(storage)
+    }
+
     pub(super) fn save_series(&self, series: &[StoredSeries]) -> Result<(), CatalogError> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(storage)?;
@@ -153,8 +193,8 @@ impl SqliteCatalog {
             let mut insert = tx
                 .prepare(
                     "INSERT INTO series_member (photo_id, series_id, position, rank, score, best,
-                         leaf_id, subject, pose, view, settings_tag, group_start)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                         leaf_id, subject, pose, view, settings_tag, group_start, likeliness, edited)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 )
                 .map_err(storage)?;
             for s in series {
@@ -162,16 +202,24 @@ impl SqliteCatalog {
                     continue;
                 };
                 let start = s.group_start.map(|t| t.format(TIME_FORMAT).to_string());
+                let ranks: HashMap<PhotoId, usize> = s
+                    .ranking
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| (r.id, i))
+                    .collect();
+                let positions: HashMap<PhotoId, usize> = s
+                    .group_members
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| (*m, i))
+                    .collect();
                 for (index, id) in s.members.iter().enumerate() {
-                    let rank = s.ranking.iter().position(|r| r.id == *id);
+                    let rank = ranks.get(id).copied();
                     let score = rank.and_then(|r| s.ranking[r].score);
                     let best =
                         (s.best == *id).then_some(if s.best_chosen { "user" } else { "auto" });
-                    let position = s
-                        .group_members
-                        .iter()
-                        .position(|m| m == id)
-                        .unwrap_or(index);
+                    let position = positions.get(id).copied().unwrap_or(index);
                     insert
                         .execute(params![
                             id.0,
@@ -185,7 +233,9 @@ impl SqliteCatalog {
                             s.pose,
                             s.view,
                             s.tag,
-                            start
+                            start,
+                            s.likeliness.map(f64::from),
+                            s.edited
                         ])
                         .map_err(storage)?;
                 }
@@ -210,7 +260,7 @@ impl SqliteCatalog {
             let mut stmt = conn
                 .prepare(
                     "SELECT photo_id, leaf_id, rank, score, best, subject, pose, view, settings_tag,
-                            group_start
+                            group_start, likeliness, edited
                      FROM series_member WHERE series_id = ?1 ORDER BY position",
                 )
                 .map_err(storage)?;
@@ -225,6 +275,8 @@ impl SqliteCatalog {
                 view: u32,
                 tag: String,
                 start: Option<String>,
+                likeliness: Option<f32>,
+                edited: bool,
             }
             let rows: Vec<Row> = stmt
                 .query_map(params![group], |row| {
@@ -239,6 +291,8 @@ impl SqliteCatalog {
                         view: row.get(7)?,
                         tag: row.get(8)?,
                         start: row.get(9)?,
+                        likeliness: row.get(10)?,
+                        edited: row.get(11)?,
                     })
                 })
                 .map_err(storage)?
@@ -253,11 +307,13 @@ impl SqliteCatalog {
                 .iter()
                 .find_map(|r| r.best.as_deref().map(|b| (r.id, b == "user")))
                 .ok_or_else(|| CatalogError::Storage(format!("leaf {leaf} has no best photo")))?;
-            let (subject, pose, view, tag) = (
+            let (subject, pose, view, tag, likeliness, edited) = (
                 Subject::from_name(&first.subject).unwrap_or(Subject::Other),
                 first.pose,
                 first.view,
                 first.tag.clone(),
+                first.likeliness,
+                first.edited,
             );
             let group_start = first
                 .start
@@ -283,6 +339,8 @@ impl SqliteCatalog {
                     .collect(),
                 best,
                 best_chosen,
+                likeliness,
+                edited,
             }))
         })
     }

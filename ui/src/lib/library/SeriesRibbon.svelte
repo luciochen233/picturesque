@@ -7,9 +7,10 @@
     members: PhotoSummary[];
     currentId: number;
     bestId: number | null;
-    /** Ids that can be opened (they are in the list the loupe pages through). */
+    /** Photos that can be opened, also from a stacked series; the filters
+     * hide the others. */
     reachable: (id: number) => boolean;
-    onselect: (id: number) => void;
+    onselect: (photo: PhotoSummary) => void;
   }
 
   let { members, currentId, bestId, reachable, onselect }: Props = $props();
@@ -46,7 +47,7 @@
           : t("ribbon.hiddenTitle", { file: p.file_name })}
         onclick={(e) => {
           e.currentTarget.blur();
-          onselect(p.id);
+          onselect(p);
         }}
         data-testid="series-ribbon-frame"
       >

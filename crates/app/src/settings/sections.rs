@@ -214,17 +214,34 @@ impl RankingSettings {
     }
 }
 
+/// How photos are grouped into series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SeriesGrouping {
+    /// By the rhythm of the shooting and by what the photos show.
+    #[default]
+    Smart,
+    /// By a fixed longest pause (`group_gap_seconds`).
+    Pause,
+}
+
 /// When photos form a series (`docs/features/series.rst`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]
 pub struct SeriesSettings {
+    pub grouping: SeriesGrouping,
+    /// How readily smart grouping starts a new series, 0–100: 0 makes few
+    /// large series, 100 many small ones.
+    pub tightness: u32,
     /// Kept for old settings files; time groups use `group_gap_seconds`.
     pub max_gap_seconds: u32,
     /// Most perceptual-hash bits a photo may differ from the series'
     /// latest photos, 0–32.
     pub max_distance: u32,
-    /// Longest pause between consecutive photos of a time group, 1–86400 s.
+    /// Longest pause between consecutive photos of a series (a time group),
+    /// 1–86400 s; smart grouping may end a series earlier, never later.
     pub group_gap_seconds: u32,
     /// Farthest two consecutive photos with GPS may be apart within a time
     /// group, 10–100000 m.
@@ -240,6 +257,8 @@ impl Default for SeriesSettings {
         let d = SeriesThresholds::default();
         let h = HierarchySettings::default();
         Self {
+            grouping: SeriesGrouping::default(),
+            tightness: 50,
             max_gap_seconds: d.max_gap_seconds,
             max_distance: d.max_distance,
             group_gap_seconds: h.group.gap_seconds,
@@ -268,6 +287,13 @@ impl SeriesSettings {
             view_max_yaw_deg: self.view_max_yaw_deg as f32,
             max_distance: self.max_distance,
             ..HierarchySettings::default()
+        }
+    }
+
+    pub fn smart(self) -> SmartSettings {
+        SmartSettings {
+            limits: self.hierarchy().group,
+            tightness: self.tightness,
         }
     }
 }

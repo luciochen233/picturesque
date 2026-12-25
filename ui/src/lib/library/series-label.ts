@@ -43,6 +43,14 @@ export function seriesLabel(
   return { head: first ? head : null, tag: tag || null };
 }
 
+/** Whether the photo's series is divided into several leaves, which are then
+ * framed and labelled inside it. With smart grouping none is. */
+export function hasLeaves(
+  photo: Pick<PhotoSummary, "series_id" | "series_size" | "leaf_size">,
+): boolean {
+  return photo.series_id !== null && photo.leaf_size < photo.series_size;
+}
+
 /** Whether the photo at `index` opens a leaf in the loaded timeline. */
 export function opensLeaf(photos: PhotoSummary[], index: number): boolean {
   const photo = photos[index];
