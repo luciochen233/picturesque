@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { fieldTakes } from "./compare-keys";
+  import { coverPage } from "./cover";
   import LoupeInfo from "./LoupeInfo.svelte";
   import LoupeToolbar from "./LoupeToolbar.svelte";
   import LoupeTop from "./LoupeTop.svelte";
@@ -60,6 +61,8 @@
     compared = [],
     onview,
   }: Props = $props();
+
+  $effect(coverPage);
 
   const zoom = new LoupeZoom();
   let showInfo = $state(true);

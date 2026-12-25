@@ -54,6 +54,12 @@
   color: var(--fg);
 }
 
+/* While a dark view covers the page (cover.ts). */
+:root.covered,
+:root.covered body {
+  background: #0d0d0c;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #141413;

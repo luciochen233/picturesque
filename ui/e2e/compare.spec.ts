@@ -338,6 +338,10 @@ test("changes between the preview and both compare views", async ({
     classic.locator('[data-testid="classic-pane"][data-active="true"]'),
   ).toHaveAttribute("data-photo-id", String(others.at(-1)));
   await page.screenshot({ path: test.info().outputPath("view-classic.png") });
+  // The page behind is as dark: macOS colours the title bar like it.
+  const behind = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(await behind()).toBe("rgb(13, 13, 12)");
   await page.keyboard.press("c");
   await expect(candidate).toHaveAttribute(
     "data-photo-id",
@@ -350,6 +354,7 @@ test("changes between the preview and both compare views", async ({
   await page.keyboard.press("Escape");
   await expect(loupe).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await behind()).not.toBe("rgb(13, 13, 12)");
   await page.getByTestId("toggle-stack").click();
 });
 

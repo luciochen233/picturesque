@@ -8,6 +8,7 @@
   import ClassicPane from "./ClassicPane.svelte";
   import { ClassicState } from "./classic-state.svelte";
   import { onTop } from "./compare-keys";
+  import { coverPage } from "./cover";
   import type { Culling } from "./culling.svelte";
   import HomeButton from "./HomeButton.svelte";
   import { flagForKey } from "./keys";
@@ -94,6 +95,8 @@
   function show(view: PhotoView) {
     if (view !== "classic") onview?.(view, compare.activeId, chosen);
   }
+
+  $effect(coverPage);
 
   // The keyboard belongs to the view while it is open.
   let root = $state<HTMLElement>();

@@ -16,6 +16,7 @@
   import { ComparePhotos } from "./compare-photos.svelte";
   import { CompareState } from "./compare-state.svelte";
   import { startingAt, warmPreviews } from "./compare-warm";
+  import { coverPage } from "./cover";
   import type { Culling } from "./culling.svelte";
   import { persistentStorageOrNull } from "./filters.svelte";
   import { photoUrl } from "./pair-view.svelte";
@@ -142,6 +143,8 @@
       player.stop();
     };
   });
+
+  $effect(coverPage);
 
   // The keyboard belongs to the view while it is open.
   let root = $state<HTMLElement>();
