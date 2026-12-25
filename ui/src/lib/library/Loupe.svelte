@@ -18,6 +18,7 @@
   } from "../api";
   import { isPair, pairSetting, photoUrl, viewLabel } from "./pair-view.svelte";
   import type { LibraryStore } from "./store.svelte";
+  import type { PhotoView } from "./view-switch";
 
   type Flag = "pick" | "reject" | "unflagged";
 
@@ -39,6 +40,10 @@
     /** Shows a photo of the series that is not in the list: its series is
      * stacked, or it is further down than what is loaded. */
     onreveal?: (photo: PhotoSummary) => void;
+    /** The photos of the comparison the loupe was opened from. */
+    compared?: readonly number[];
+    /** Opens another view on the shown photo. */
+    onview?: (view: PhotoView) => void;
   }
 
   let {
@@ -52,6 +57,8 @@
     libraryFolder = null,
     onperson,
     onreveal,
+    compared = [],
+    onview,
   }: Props = $props();
 
   const zoom = new LoupeZoom();
@@ -75,11 +82,15 @@
     detail = null;
     detailError = null;
     if (id === undefined) return;
+    let latest = true;
     getPhoto(id)
       .then((d) => {
-        if (photo?.id === id) detail = d;
+        if (latest) detail = d;
       })
-      .catch((e: unknown) => (detailError = ApiError.from(e).message));
+      .catch((e: unknown) => {
+        if (latest) detailError = ApiError.from(e).message;
+      });
+    return () => (latest = false);
   });
 
   // The photo's series: the ribbon, and what to compare with.
@@ -90,6 +101,9 @@
     void strip.load(photo);
   });
   const inSeries = $derived(!!photo && strip.position(photo.id) !== null);
+  const comparable = $derived(
+    inSeries || (!!photo && compared.includes(photo.id)),
+  );
   const rival = $derived(
     inSeries && stripPrefs.compareBest && photo ? strip.rival(photo.id) : null,
   );
@@ -195,6 +209,8 @@
     if (action) {
       e.preventDefault();
       e.stopPropagation();
+      // V also leads here from compare: held down, it does nothing more.
+      if (e.repeat && action === toggleCompare) return;
       action();
     }
   }
@@ -316,7 +332,15 @@
       {onclose}
     />
 
-    <LoupeTop {photo} {onflag} {onrate} bind:autoAdvance onhome={onclose} />
+    <LoupeTop
+      {photo}
+      {onflag}
+      {onrate}
+      bind:autoAdvance
+      onhome={onclose}
+      {comparable}
+      onview={(view) => onview?.(view)}
+    />
   </div>
 
   {#if showInfo}

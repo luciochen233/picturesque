@@ -1,5 +1,6 @@
 import type { PhotoSummary } from "../api";
 import { flagForKey } from "./keys";
+import { viewForKey, type PhotoView } from "./view-switch";
 
 /** What a key does in the compare view. */
 export type CompareAction =
@@ -20,6 +21,7 @@ export type CompareAction =
     }
   | { type: "step" | "speed"; delta: 1 | -1 }
   | { type: "pan"; dx: number; dy: number }
+  | { type: "view"; view: PhotoView }
   | { type: "flag"; flag: PhotoSummary["flag"] }
   | { type: "rate"; rating: number };
 
@@ -76,10 +78,18 @@ export function compareAction(
     return { type: "pan", dx: pan[0], dy: pan[1] };
   if (MOVES[e.key]) return MOVES[e.key];
   if (SWITCHES[key]) return e.repeat ? { type: "none" } : SWITCHES[key];
+  const view = viewForKey(e);
+  if (view) return e.repeat ? { type: "none" } : { type: "view", view };
   const flag = flagForKey(e.key, "compare");
   if (flag) return { type: "flag", flag };
   if (/^[0-5]$/.test(e.key)) return { type: "rate", rating: Number(e.key) };
   return undefined;
+}
+
+/** Whether `dialog` has the keys: no other dialog (Help) is above it. */
+export function onTop(dialog: Element | undefined): boolean {
+  const dialogs = document.querySelectorAll("[role=dialog][aria-modal=true]");
+  return dialogs[dialogs.length - 1] === dialog;
 }
 
 /** Whether a key belongs to the form field it was pressed in. Sliders and

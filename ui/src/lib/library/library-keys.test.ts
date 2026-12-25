@@ -60,20 +60,23 @@ describe("libraryKey", () => {
     expect(setup().press(key, init, html)).toBe(used);
   });
 
-  it("opens the first visible photo with Space, else the focused one", () => {
-    const { press, cursor, selection } = setup();
-    press(" ");
-    expect(cursor.loupe).toBe(2);
-    cursor.loupe = null;
-    selection.click(4);
-    press(" ");
-    expect(cursor.loupe).toBe(4);
-  });
+  it.each([" ", "v"])(
+    "opens the first visible photo with '%s', else the focused one",
+    (key) => {
+      const { press, cursor, selection } = setup();
+      press(key);
+      expect(cursor.loupe).toBe(2);
+      cursor.loupe = null;
+      selection.click(4);
+      press(key);
+      expect(cursor.loupe).toBe(4);
+    },
+  );
 
-  it("does not open again while Space is held down", () => {
+  it.each([" ", "v"])("does not open again while '%s' is held down", (key) => {
     const { press, cursor } = setup();
     // Still used: the page must not scroll.
-    expect(press(" ", { repeat: true })).toBe(true);
+    expect(press(key, { repeat: true })).toBe(true);
     expect(cursor.loupe).toBeNull();
   });
 

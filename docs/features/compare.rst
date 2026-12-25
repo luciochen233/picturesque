@@ -26,13 +26,33 @@ view from is the first candidate, unless it is the pick itself.
 Every change is already saved, and the active photo is selected in the
 timeline.
 
+.. _features-compare-views:
+
+Preview, Compare and Classic
+----------------------------
+
+The switch beside **Home** changes between three ways to look at the same
+photo. It is at the same place in each of them:
+
+- **Preview** (**V**) is the loupe, with one large photo and its details
+  (:doc:`/features/library`);
+- **Compare** (**C**) is the view described on this page;
+- **Classic** (**Shift+C**) is Picturesque's original compare view, see
+  :ref:`below <features-compare-classic>`.
+
+The active photo stays the same: **V** in Compare shows the candidate in the
+preview, and **C** there comes back to it. The keys also work in the
+timeline. Without a series or a compared selection there is only the preview.
+A photo that the filters hide cannot be shown in the preview.
+
 Side by side
 ------------
 
 This is the layout the view starts with: your pick on the left, a candidate
 on the right. The pick does not move while you change the candidate:
 
-- press **←** or **→**, or click the arrows beside the filmstrip;
+- press **←** or **→**, or click the arrows beside the filmstrip. After the
+  last candidate comes the first one again, and the other way round;
 - swipe sideways over the candidate with two fingers, or drag it;
 - click a photo in the **filmstrip** at the bottom. It shows every photo in
   capture order, with your pick and the candidate labelled, and marks for
@@ -51,7 +71,7 @@ Four up
 **L**, or **Four up** in the top bar, shows your pick at the top left and
 three candidates at once. One of them is the active one, with a white
 outline. **←** and **→** move it, and the three candidates slide along when
-it reaches the end. **Enter** makes the active one the pick.
+it reaches the last of them. **Enter** makes the active one the pick.
 
 .. _features-compare-flip:
 
@@ -92,6 +112,19 @@ Rejected photos are dimmed and labelled; picks, stars and the best photo are
 shown under each pane. A RAW+JPEG pair is marked **RAW+JPEG** and shows the
 file :ref:`pair_view <reference-settings-pair-view>` chooses.
 
+.. _features-compare-classic:
+
+Classic view
+------------
+
+**Shift+C**, or **Classic** in the switch, shows two or four photos next to
+each other that are all equal: there is no pinned pick. A series is shown
+best first. **←** and **→** move the active photo, with a white outline, and
+the others slide along; here they stop at the first and the last photo.
+**L** changes between 2-up and 4-up, **Z** zooms all photos together, and
+**P**, **X**, **U**, **0** – **5** and **B** decide on the active photo. The
+photo made the best here is the pick when you change to Compare.
+
 Keys
 ----
 
@@ -102,7 +135,7 @@ Keys
    * - Key
      - Action
    * - ← →, Home / End
-     - Previous / next, first / last candidate
+     - Previous / next (in a loop), first / last candidate
    * - Enter
      - Make the candidate your pick
    * - Space
@@ -123,5 +156,7 @@ Keys
      - Move all zoomed photos together
    * - Ctrl+Z, Ctrl+Shift+Z (Cmd on a Mac)
      - Undo, redo (shared with the timeline)
+   * - V, C, Shift + C
+     - Preview, Compare, Classic
    * - Esc
      - Leave zoom; back to the timeline

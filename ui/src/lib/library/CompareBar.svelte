@@ -4,6 +4,8 @@
   import { FLIP_RATE, type FlipPlayer } from "./compare-flip.svelte";
   import type { CompareLayout, CompareState } from "./compare-state.svelte";
   import HomeButton from "./HomeButton.svelte";
+  import ViewSwitch from "./ViewSwitch.svelte";
+  import type { PhotoView } from "./view-switch";
 
   /** The compare view's top bar. */
   interface Props {
@@ -11,13 +13,22 @@
     compare: CompareState;
     player: FlipPlayer;
     onhome: () => void;
+    onview: (view: PhotoView) => void;
     onlayout: () => void;
     onzoom: () => void;
     onflip: () => void;
   }
 
-  let { title, compare, player, onhome, onlayout, onzoom, onflip }: Props =
-    $props();
+  let {
+    title,
+    compare,
+    player,
+    onhome,
+    onview,
+    onlayout,
+    onzoom,
+    onflip,
+  }: Props = $props();
 
   const LAYOUTS: [CompareLayout, MessageKey & `compare.${CompareLayout}`][] = [
     ["duel", "compare.duel"],
@@ -37,6 +48,7 @@
 
 <header class="bar">
   <HomeButton onclick={onhome} testid="compare-home" />
+  <ViewSwitch view="compare" {onview} />
   <h2 class="title" {title}>{title}</h2>
   {#if total > 0}
     <span
@@ -109,6 +121,7 @@
     gap: 0.5rem;
     font-size: 0.85rem;
     white-space: nowrap;
+    container: views / inline-size;
   }
 
   .title {

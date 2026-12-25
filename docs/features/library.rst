@@ -190,6 +190,10 @@ photo is the best, the runner-up is shown, labelled *Runner-up*. The switch
 is kept while the app is open and is off at first. The second photo uses the
 same RAW/JPEG choice and is hidden while the shown photo is at 100%.
 
+The switch beside **Home** leads to the compare views on the shown photo, as
+do **C** and **Shift+C**; **V** comes back from there
+(:ref:`features-compare-views`).
+
 The fitted view uses a 2048-pixel preview. 100% zoom uses a full-size
 image, created the first time you zoom into a photo and then cached
 (:doc:`/reference/data-locations`).

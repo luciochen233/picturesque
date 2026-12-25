@@ -13,6 +13,7 @@ import { runAt, type GroupRun } from "./groups";
 import type { LibraryCursor } from "./library-cursor.svelte";
 import type { Selection } from "./selection.svelte";
 import { chunks, openSuggestedRejects, rejectedNote } from "./suggestions";
+import type { PhotoView } from "./view-switch";
 
 /** Backend calls the series keys need (injectable for tests). */
 export interface SeriesApi {
@@ -52,13 +53,18 @@ export interface CompareRequest {
   activeId?: number;
   /** The ranking scores of a series. */
   scores?: Record<number, number | null>;
+  /** The photos of a series, best first. */
+  ranked?: number[];
 }
+
+/** The views that show a comparison. */
+export type CompareView = Exclude<PhotoView, "preview">;
 
 /** The most photo ids one `query_photos` call takes. */
 const QUERY_IDS = 1000;
 
 /**
- * The series keys: compare (`c`), best (`b`), accept suggested rejects
+ * The series keys: compare (`c`, Shift for the classic view), best (`b`), accept suggested rejects
  * (`a`), and split or join a series or pose (`s`, `j`). Each clears the
  * last error and note; the open comparison lives here too.
  */
@@ -68,6 +74,11 @@ export class SeriesActions {
   note = $state<string | null>(null);
   /** The open comparison. */
   compare = $state<CompareRequest | null>(null);
+  /** The view that shows it. */
+  compareView = $state<CompareView>("compare");
+  /** The compared selection the loupe was opened from, which `c` goes back
+   * to. (A series is looked up again.) */
+  left = $state.raw<CompareRequest | null>(null);
 
   constructor(
     private readonly api: SeriesApi,
@@ -143,10 +154,19 @@ export class SeriesActions {
 
   /** `c`: compares the selected photos, or else the whole series of the
    * target photo. */
-  async openCompare(): Promise<void> {
+  async openCompare(view: CompareView = "compare"): Promise<void> {
     this.error = null;
     this.note = null;
     const { selection, cursor } = this;
+    const { left } = this;
+    const shown = cursor.loupe === null ? null : cursor.target()?.photo;
+    if (left && shown && left.ids.includes(shown.id)) {
+      this.compareView = view;
+      this.compare = { ...left, activeId: shown.id };
+      this.left = null;
+      cursor.loupe = null;
+      return;
+    }
     if (cursor.loupe === null && selection.size >= 2) {
       const targets = await cursor.loadedTargets();
       if (!targets) {
@@ -158,13 +178,14 @@ export class SeriesActions {
         .map((i) => this.list.photos[i])
         .filter((p): p is PhotoSummary => !!p);
       const series = this.wholeSeries(targets, photos);
-      if (series) return this.compareSeries(series.id);
+      if (series) return this.compareSeries(series.id, undefined, view);
       const focus = selection.focus;
       const from = focus === null ? undefined : this.list.photos[focus]?.id;
       const pick =
         photos.find((p) => p.best_in_series) ??
         photos.find((p) => p.flag === "pick") ??
         photos[0];
+      this.compareView = view;
       this.compare = {
         ids: photos.map((p) => p.id),
         pickId: pick?.id,
@@ -180,7 +201,7 @@ export class SeriesActions {
       this.error = t("library.compareNeeds");
       return;
     }
-    return this.compareSeries(photo.id, photo.id);
+    return this.compareSeries(photo.id, photo.id, view);
   }
 
   /** The first selected photo when exactly the visible photos of one
@@ -201,7 +222,11 @@ export class SeriesActions {
 
   /** Compares every photo of a photo's series with the best one, starting
    * with `from` (the photo it was opened from). */
-  async compareSeries(photoId: number, from?: number): Promise<void> {
+  async compareSeries(
+    photoId: number,
+    from?: number,
+    view: CompareView = "compare",
+  ): Promise<void> {
     this.error = null;
     this.note = null;
     try {
@@ -211,6 +236,8 @@ export class SeriesActions {
         return;
       }
       const pickId = series.best_photo_id ?? series.photo_ids[0];
+      const ranking = series.ranking.map((r) => r.photo_id);
+      this.compareView = view;
       this.compare = {
         ids: series.photo_ids,
         pickId,
@@ -218,11 +245,37 @@ export class SeriesActions {
         scores: Object.fromEntries(
           series.ranking.map((r) => [r.photo_id, r.score]),
         ),
+        ranked: [
+          ...ranking,
+          ...series.photo_ids.filter((id) => !ranking.includes(id)),
+        ],
       };
       this.cursor.loupe = null;
     } catch (e) {
       this.error = ApiError.from(e).message;
     }
+  }
+
+  /** Shows the open comparison in the other view, on the same photo. */
+  switchCompare(view: CompareView, activeId?: number, pickId?: number): void {
+    if (!this.compare) return;
+    this.compare = {
+      ...this.compare,
+      activeId,
+      pickId: pickId ?? this.compare.pickId,
+    };
+    this.compareView = view;
+  }
+
+  /** Leaves the comparison for the loupe, on the photo at `index`. */
+  leaveForLoupe(index: number, pickId?: number): void {
+    const request = this.compare;
+    if (!request) return;
+    this.compare = null;
+    this.left = request.scores
+      ? null
+      : { ...request, pickId: pickId ?? request.pickId };
+    this.cursor.open(index);
   }
 
   /** Closes the comparison and selects the photo it ended on. */
@@ -279,7 +332,7 @@ export class SeriesActions {
     const actions: Partial<Record<string, () => Promise<void>>> = {
       a: () => this.acceptSuggestedRejects(),
       b: () => this.chooseBest(),
-      c: () => this.openCompare(),
+      c: () => this.openCompare(shift ? "classic" : "compare"),
       s: () => this.correct("split", level),
       j: () => this.correct("join", level),
     };

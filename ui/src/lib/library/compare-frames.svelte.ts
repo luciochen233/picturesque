@@ -8,7 +8,7 @@ export const AHEAD = 5;
 /**
  * The photos a pane keeps decoded around the candidate at `index`: its
  * neighbours, or while flipping through, those coming up (starting over
- * after the last). At most `AHEAD` + 2 previews of about 11 MB each,
+ * at either end). At most `AHEAD` + 2 previews of about 11 MB each,
  * however long the series.
  */
 export function frameWindow(
@@ -22,8 +22,8 @@ export function frameWindow(
     ? [...Array.from({ length: AHEAD + 1 }, (_, k) => k), -1]
     : [0, 1, -1];
   return offsets
-    .map((k) => (flipping ? (index + k + n) % n : index + k))
-    .filter((i, k, at) => i >= 0 && i < n && at.indexOf(i) === k)
+    .map((k) => (index + k + n) % n)
+    .filter((i, k, at) => at.indexOf(i) === k)
     .map((i) => candidates[i]!);
 }
 

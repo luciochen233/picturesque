@@ -41,6 +41,7 @@ function photo(id: number, over: Partial<PhotoSummary> = {}): PhotoSummary {
 let decisions: DecisionChange[][];
 let culling: Culling;
 let onclose: ReturnType<typeof vi.fn<(id: number | undefined) => void>>;
+const onview = vi.fn();
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -102,7 +103,7 @@ async function open(
         best_photo_id: best ? id : null,
       }) as SeriesView,
   );
-  render(Compare, { ids, culling, onclose, ...props });
+  render(Compare, { ids, culling, onclose, onview, ...props });
   await settle();
 }
 
@@ -145,7 +146,14 @@ describe("Compare", () => {
 
     expect(await press("ArrowRight")).toBe(true);
     expect(candidateId()).toBe(4);
+    // Over and over, in both directions.
     await press("ArrowRight");
+    expect(candidateId()).toBe(1);
+    await press("ArrowLeft");
+    expect(candidateId()).toBe(4);
+    await fireEvent.click(screen.getByTestId("compare-next"));
+    expect(candidateId()).toBe(1);
+    await fireEvent.click(screen.getByTestId("compare-previous"));
     expect(candidateId()).toBe(4);
     await press("Home");
     expect(candidateId()).toBe(1);
@@ -174,6 +182,28 @@ describe("Compare", () => {
     expect(onclose).toHaveBeenCalledTimes(1);
     await press("Escape");
     expect(onclose).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the other views on the active photo, keeping the pick", async () => {
+    await open(series(4), { pickId: 2, activeId: 3 });
+    // Held down since it opened this view.
+    await press("c", { repeat: true });
+    await press("v", { repeat: true });
+    await press("c");
+    expect(onview).not.toHaveBeenCalled();
+    expect(await press("v")).toBe(true);
+    expect(onview).toHaveBeenLastCalledWith("preview", 3, 2);
+    await press("C", { shiftKey: true });
+    expect(onview).toHaveBeenLastCalledWith("classic", 3, 2);
+
+    await press("Enter");
+    await click(screen.getAllByTestId("compare-fitted")[0]!);
+    await fireEvent.click(screen.getByTestId("view-preview"));
+    expect(onview).toHaveBeenLastCalledWith("preview", 3, 3);
+    expect(screen.getByTestId("view-compare")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("makes the candidate the pick with Enter, and moves the star", async () => {

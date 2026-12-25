@@ -63,6 +63,18 @@ export class Stacks {
     );
   }
 
+  /** `reveal` for a photo known by its id: `load` gets it when it is not in
+   * the timeline. */
+  async find(
+    photoId: number,
+    load: (photoId: number) => Promise<PhotoSummary | null>,
+  ): Promise<number | null> {
+    const known = this.at((p) => p.id === photoId);
+    if (known !== null) return known;
+    const photo = await load(photoId);
+    return photo && this.reveal(photo);
+  }
+
   /** Where a photo of a series is in the timeline, after expanding the
    * series when it is stacked and loading it when it is further down;
    * `null` when the filters hide it. */

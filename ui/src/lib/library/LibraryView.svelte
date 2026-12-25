@@ -6,6 +6,7 @@
   import { AnalysisProgress } from "./analysis.svelte";
   import { SidecarProgress } from "./sidecars.svelte";
   import { allPhotos } from "./suggestions";
+  import ClassicCompare from "./ClassicCompare.svelte";
   import Compare from "./Compare.svelte";
   import DarktableNote from "../session/DarktableNote.svelte";
   import Tour from "../tour/Tour.svelte";
@@ -31,6 +32,7 @@
   import { Stacks } from "./stack";
   import { LibraryStore } from "./store.svelte";
   import Timeline from "./Timeline.svelte";
+  import type { PhotoView } from "./view-switch";
 
   interface Props {
     /** Opens the import activity. */
@@ -205,6 +207,35 @@
     selection.click(at);
   }
 
+  /** Changes between the loupe and the compare views, on the same photo. */
+  async function show(
+    view: PhotoView,
+    photoId: number | undefined,
+    pickId: number | undefined,
+  ) {
+    if (view !== "preview") return series.switchCompare(view, photoId, pickId);
+    if (photoId === undefined) return;
+    const compared = series.compare;
+    try {
+      const at = await stacks.find(photoId, (id) => photoById(id));
+      // Meanwhile the comparison may have been closed.
+      if (series.compare !== compared) return;
+      if (at === null) culling.error = t("compare.hidden");
+      else series.leaveForLoupe(at, pickId);
+    } catch (e) {
+      culling.error = api.ApiError.from(e).message;
+    }
+  }
+
+  async function photoById(id: number): Promise<api.PhotoSummary | null> {
+    const page = await api.queryPhotos({ photo_ids: [id], limit: 1 });
+    return page.photos[0] ?? null;
+  }
+  // Only the loupe opened from a comparison leads back to it.
+  $effect(() => {
+    if (cursor.loupe === null) series.left = null;
+  });
+
   /** Exports, once every selected photo is loaded and so known by id. */
   async function openExport() {
     if (await cursor.loadedTargets()) dialog = "export";
@@ -361,7 +392,16 @@
       {autoLabel}
       {onnextfolder}
     />
-    {#if series.compare}
+    {#if series.compare && series.compareView === "classic"}
+      <ClassicCompare
+        ids={series.compare.ranked ?? series.compare.ids}
+        activeId={series.compare.activeId ?? series.compare.pickId}
+        scores={series.compare.scores}
+        {culling}
+        onclose={(id) => series.closeCompare(id)}
+        onview={(view, id, pickId) => void show(view, id, pickId)}
+      />
+    {:else if series.compare}
       <Compare
         ids={series.compare.ids}
         pickId={series.compare.pickId}
@@ -369,6 +409,7 @@
         scores={series.compare.scores}
         {culling}
         onclose={(id) => series.closeCompare(id)}
+        onview={(view, id, pickId) => void show(view, id, pickId)}
       />
     {/if}
     {#if cursor.loupe !== null}
@@ -386,6 +427,10 @@
           cursor.loupe = null;
         }}
         onreveal={(photo) => void reveal(photo)}
+        compared={series.left?.ids}
+        onview={(view) => {
+          if (view !== "preview") void series.openCompare(view);
+        }}
         onflag={(flag) =>
           void decide(
             { cursor, culling },

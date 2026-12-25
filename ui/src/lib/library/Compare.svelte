@@ -10,6 +10,7 @@
   import {
     compareAction,
     fieldTakes,
+    onTop,
     type CompareAction,
   } from "./compare-keys";
   import { ComparePhotos } from "./compare-photos.svelte";
@@ -18,6 +19,7 @@
   import type { Culling } from "./culling.svelte";
   import { persistentStorageOrNull } from "./filters.svelte";
   import { photoUrl } from "./pair-view.svelte";
+  import type { PhotoView } from "./view-switch";
 
   interface Props {
     /** The photos to compare, in order: a whole series or a selection. */
@@ -31,6 +33,12 @@
     culling: Culling;
     /** Closes the view; gets the photo that was active. */
     onclose: (activeId: number | undefined) => void;
+    /** Opens another view on the active photo, with the pick kept. */
+    onview?: (
+      view: PhotoView,
+      activeId: number | undefined,
+      pickId: number | undefined,
+    ) => void;
   }
 
   let {
@@ -40,6 +48,7 @@
     scores = {},
     culling,
     onclose,
+    onview,
   }: Props = $props();
 
   // The view is recreated for each comparison, so the initial props suffice.
@@ -221,6 +230,8 @@
         return compare.moveTo(
           action.type === "first" ? 0 : compare.candidates.length - 1,
         );
+      case "view":
+        return show(action.view);
       case "none":
         return;
     }
@@ -236,10 +247,15 @@
     onclose(compare.activeId);
   }
 
+  function show(view: PhotoView) {
+    if (view === "compare") return;
+    player.stop();
+    onview?.(view, compare.activeId, compare.pickId);
+  }
+
   function onkeydown(e: KeyboardEvent) {
     // A dialog above this view (Help) has the keys.
-    const dialogs = document.querySelectorAll("[role=dialog][aria-modal=true]");
-    if (dialogs[dialogs.length - 1] !== root) return;
+    if (!onTop(root)) return;
     if (fieldTakes(e.target, e.key)) return;
     const action = compareAction(e, compare.zoomed);
     if (!action) return;
@@ -266,6 +282,7 @@
     {compare}
     {player}
     onhome={close}
+    onview={show}
     onlayout={toggleLayout}
     onzoom={() => zoom()}
     onflip={() => player.toggle()}

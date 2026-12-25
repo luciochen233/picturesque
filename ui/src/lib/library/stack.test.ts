@@ -90,6 +90,17 @@ describe("Stacks", () => {
     expect(view.expand).toHaveBeenCalledWith([1]);
   });
 
+  it("finds a photo by its id, loading it only when it is not shown", async () => {
+    const { stacks, whole } = setup();
+    const load = vi.fn(
+      async (id: number) => whole.find((p) => p.id === id) ?? null,
+    );
+    expect(await stacks.find(9, load)).toBe(1);
+    expect(load).not.toHaveBeenCalled();
+    expect(await stacks.find(3, load)).toBe(2);
+    expect(await stacks.find(42, load)).toBeNull();
+  });
+
   it("only looks up a photo that is there", async () => {
     const { stacks, list, view, whole } = setup();
     expect(await stacks.reveal(whole[1]!)).toBe(0);

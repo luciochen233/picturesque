@@ -133,7 +133,10 @@ test("compares a series against the pick with the keyboard", async ({
   // Arrows, the filmstrip and a trackpad swipe change only the candidate.
   await page.keyboard.press("ArrowLeft");
   await shows(candidate, others[0]!);
+  // Before the first comes the last, and the other way round.
   await page.keyboard.press("ArrowLeft");
+  await shows(candidate, others[2]!);
+  await page.keyboard.press("ArrowRight");
   await shows(candidate, others[0]!);
   await view
     .getByTestId("compare-strip")
@@ -279,6 +282,77 @@ test("flips through the candidates without showing a half-loaded one", async ({
   await expect(timeline).toBeVisible();
 });
 
+test("changes between the preview and both compare views", async ({
+  page,
+  request,
+}) => {
+  const DAY = "2005-07-10";
+  const ids = await burst(page, request, DAY, 260, 5);
+  const best = (await series(request, ids[0]!)).best_photo_id!;
+  const others = ids.filter((id) => id !== best);
+  const timeline = await showDay(page, DAY);
+  // Also from a stack, which hides all photos but the best.
+  await page.getByTestId("toggle-stack").click();
+  await expect(timeline.locator("[data-photo-id]")).toHaveCount(1);
+  await timeline.locator(`[data-photo-id="${best}"]`).first().click();
+
+  const loupe = page.getByTestId("loupe");
+  const compare = page.getByTestId("compare");
+  const classic = page.getByTestId("classic");
+  await page.keyboard.press("v");
+  await expect(loupe).toBeVisible();
+  await expect(page.getByTestId("view-compare")).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath("view-preview.png") });
+
+  await page.keyboard.press("c");
+  await expect(compare).toBeVisible();
+  await expect(loupe).toHaveCount(0);
+  await page.keyboard.press("End");
+  const candidate = compare.locator(
+    '[data-testid="compare-pane"][data-role="candidate"]',
+  );
+  await expect(candidate).toHaveAttribute(
+    "data-photo-id",
+    String(others.at(-1)),
+  );
+  await page.screenshot({ path: test.info().outputPath("view-compare.png") });
+
+  // V shows the candidate in the preview, and C comes back to it.
+  await page.keyboard.press("v");
+  await expect(compare).toHaveCount(0);
+  const image = page.getByTestId("loupe-image");
+  const src = new RegExp(`/preview/${others.at(-1)}$`);
+  await expect(image).toHaveAttribute("src", src);
+  await page.keyboard.press("c");
+  await expect(candidate).toHaveAttribute(
+    "data-photo-id",
+    String(others.at(-1)),
+  );
+
+  // The original view, with four equal photos, from the switch.
+  await compare.getByTestId("view-classic").click();
+  await expect(classic).toBeVisible();
+  await expect(compare).toHaveCount(0);
+  await expect(classic.getByTestId("classic-pane")).toHaveCount(4);
+  await expect(
+    classic.locator('[data-testid="classic-pane"][data-active="true"]'),
+  ).toHaveAttribute("data-photo-id", String(others.at(-1)));
+  await page.screenshot({ path: test.info().outputPath("view-classic.png") });
+  await page.keyboard.press("c");
+  await expect(candidate).toHaveAttribute(
+    "data-photo-id",
+    String(others.at(-1)),
+  );
+  await page.keyboard.press("Shift+C");
+  await expect(classic).toBeVisible();
+  await classic.getByTestId("view-preview").click();
+  await expect(image).toHaveAttribute("src", src);
+  await page.keyboard.press("Escape");
+  await expect(loupe).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByTestId("toggle-stack").click();
+});
+
 test("compares the selected photos", async ({ page, request }) => {
   const DAY = "2005-07-08";
   await page.goto("/");
@@ -298,6 +372,11 @@ test("compares the selected photos", async ({ page, request }) => {
   ).toHaveCount(2);
   await page.keyboard.press("c");
   await expect(page.getByTestId("compare-pane")).toHaveCount(2);
+  await expect(page.getByTestId("compare-position")).toHaveText("1 / 1");
+  // The preview leads back to the selection, not to the whole series.
+  await page.keyboard.press("v");
+  await expect(page.getByTestId("loupe")).toBeVisible();
+  await page.keyboard.press("c");
   await expect(page.getByTestId("compare-position")).toHaveText("1 / 1");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("compare")).toHaveCount(0);

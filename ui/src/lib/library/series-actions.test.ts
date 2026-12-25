@@ -106,8 +106,67 @@ describe("SeriesActions", () => {
       pickId: 3,
       activeId: 1,
       scores: { 3: 1, 1: 0.9, 2: 0.8 },
+      ranked: [3, 1, 2, 4],
     });
+    expect(actions.compareView).toBe("compare");
     expect(cursor.loupe).toBeNull();
+  });
+
+  it("opens the classic view with Shift+C and changes between the two", async () => {
+    const { selection, actions } = setup();
+    selection.click(0);
+    actions.key("C", true);
+    await vi.waitFor(() => expect(actions.compare).not.toBeNull());
+    expect(actions.compareView).toBe("classic");
+    const { ids, scores } = actions.compare!;
+
+    actions.switchCompare("compare", 2, 1);
+    expect(actions.compareView).toBe("compare");
+    expect(actions.compare).toMatchObject({
+      ids,
+      scores,
+      activeId: 2,
+      pickId: 1,
+    });
+    // Without another pick, it stays.
+    actions.switchCompare("classic", 3);
+    expect(actions.compare).toMatchObject({ activeId: 3, pickId: 1 });
+  });
+
+  it("goes back to a compared selection from the loupe it was left for", async () => {
+    const { api, cursor, selection, actions } = setup();
+    selection.click(0);
+    selection.click(2, { toggle: true });
+    await actions.openCompare();
+    actions.leaveForLoupe(2, 3);
+    expect(actions.compare).toBeNull();
+    expect(cursor.loupe).toBe(2);
+    expect(actions.left?.ids).toEqual([1, 3]);
+
+    await actions.openCompare();
+    expect(cursor.loupe).toBeNull();
+    expect(actions.compare).toMatchObject({
+      ids: [1, 3],
+      pickId: 3,
+      activeId: 3,
+    });
+
+    // On another photo by then, its series is compared.
+    actions.leaveForLoupe(0);
+    cursor.loupe = 1;
+    await actions.openCompare();
+    expect(api.photoSeries).toHaveBeenCalledWith(2);
+  });
+
+  it("looks a series up again after the loupe", async () => {
+    const { api, cursor, selection, actions } = setup();
+    selection.click(0);
+    await actions.openCompare();
+    actions.leaveForLoupe(1);
+    expect(actions.left).toBeNull();
+    expect(cursor.loupe).toBe(1);
+    await actions.openCompare();
+    expect(api.photoSeries).toHaveBeenLastCalledWith(2);
   });
 
   it("lets the view choose the candidate when opened from the best photo", async () => {

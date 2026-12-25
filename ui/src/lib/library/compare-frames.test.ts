@@ -4,9 +4,11 @@ import { AHEAD, FramePool, frameWindow } from "./compare-frames.svelte";
 const range = (n: number) => Array.from({ length: n }, (_, k) => k);
 
 describe("frameWindow", () => {
-  it("keeps the neighbours of the candidate", () => {
+  it("keeps the neighbours of the candidate, around either end", () => {
     expect(frameWindow([10, 11, 12, 13], 1, false)).toEqual([11, 12, 10]);
-    expect(frameWindow([10, 11, 12, 13], 0, false)).toEqual([10, 11]);
+    expect(frameWindow([10, 11, 12, 13], 0, false)).toEqual([10, 11, 13]);
+    expect(frameWindow([10, 11, 12, 13], 3, false)).toEqual([13, 10, 12]);
+    expect(frameWindow([10, 11], 0, false)).toEqual([10, 11]);
     expect(frameWindow([10], 0, false)).toEqual([10]);
     expect(frameWindow([], -1, false)).toEqual([]);
   });

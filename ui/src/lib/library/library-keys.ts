@@ -75,6 +75,8 @@ function browse(e: KeyboardEvent, scope: KeyScope): boolean {
       scope.focusSearch();
       return true;
     case " ":
+    case "v":
+    case "V":
       // Held down, it must not open and close the loupe in turns.
       if (!e.repeat) cursor.open(selection.focus ?? scope.firstVisible);
       return true;

@@ -36,6 +36,7 @@
   import squares2x2 from "heroicons/20/solid/squares-2x2.svg?raw";
   import star from "heroicons/20/solid/star.svg?raw";
   import trash from "heroicons/20/solid/trash.svg?raw";
+  import viewColumns from "heroicons/20/solid/view-columns.svg?raw";
   import xCircle from "heroicons/20/solid/x-circle.svg?raw";
   import xMark from "heroicons/20/solid/x-mark.svg?raw";
 
@@ -75,6 +76,7 @@
     "squares-2x2": squares2x2,
     star: star,
     trash: trash,
+    "view-columns": viewColumns,
     "x-circle": xCircle,
     "x-mark": xMark,
   } as const;

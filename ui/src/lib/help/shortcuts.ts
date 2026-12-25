@@ -68,6 +68,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: "help.group.series",
     items: [
       { keys: ["C"], action: "help.series.compareTheSelectionOr" },
+      { keys: ["Shift", "C"], action: "help.series.classicCompare" },
       { keys: ["B"], action: "help.series.makeThisTheBest" },
       { keys: ["A"], action: "help.series.rejectTheSuggestedRejects" },
       { keys: ["M"], action: "help.series.merge" },
@@ -103,6 +104,8 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: ["Shift", "arrow"], action: "help.compare.panWhileZoomed" },
       { keys: ["P", "X", "B"], action: "help.compare.pickRejectOrChoose" },
       { keys: ["↑", "↓"], action: "help.compare.pickOrReject" },
+      { keys: ["V"], action: "help.compare.preview" },
+      { keys: ["Shift", "C"], action: "help.compare.classic" },
       { keys: ["Esc"], action: "help.compare.backToTheTimeline" },
     ],
   },

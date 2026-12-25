@@ -50,7 +50,7 @@
     type="button"
     class="arrow"
     onclick={() => onstep(-1)}
-    disabled={compare.index <= 0}
+    disabled={compare.candidates.length < 2}
     title={t("compare.previousCandidate")}
     aria-label={t("compare.previousCandidate")}
     data-testid="compare-previous"><Icon name="chevron-left" /></button
@@ -126,7 +126,7 @@
     type="button"
     class="arrow"
     onclick={() => onstep(1)}
-    disabled={compare.index >= compare.candidates.length - 1}
+    disabled={compare.candidates.length < 2}
     title={t("compare.nextCandidate")}
     aria-label={t("compare.nextCandidate")}
     data-testid="compare-next"><Icon name="chevron-right" /></button

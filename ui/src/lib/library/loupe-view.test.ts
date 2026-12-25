@@ -12,7 +12,7 @@ vi.mock("../api", async (original) => ({
 
 afterEach(cleanup);
 
-function open() {
+function open(props: { compared?: number[]; onview?: () => void } = {}) {
   const photo = {
     id: 1,
     flag: "unflagged",
@@ -29,7 +29,7 @@ function open() {
     ensureLoaded: async () => {},
   } as unknown as LibraryStore;
   const onclose = vi.fn();
-  render(Loupe, { store, index: 0, onnavigate: vi.fn(), onclose });
+  render(Loupe, { store, index: 0, onnavigate: vi.fn(), onclose, ...props });
   return onclose;
 }
 
@@ -57,6 +57,23 @@ describe("Loupe", () => {
       await fireEvent.keyDown(document.body, { key: " ", repeat: true }),
     ).toBe(false);
     expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("leads to the compare views when there is something to compare", async () => {
+    const onview = vi.fn();
+    open({ onview });
+    expect(screen.getByTestId("view-preview")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("view-compare")).toBeDisabled();
+    expect(screen.getByTestId("view-classic")).toBeDisabled();
+    cleanup();
+
+    open({ onview, compared: [1, 5] });
+    await fireEvent.click(screen.getByTestId("view-compare"));
+    await fireEvent.click(screen.getByTestId("view-classic"));
+    expect(onview.mock.calls).toEqual([["compare"], ["classic"]]);
   });
 
   it("leaves form fields their keys", async () => {

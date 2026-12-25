@@ -87,8 +87,10 @@ export class CompareState {
     this.follow();
   }
 
+  /** Moves by `delta` candidates, starting over at either end. */
   move(delta: number): void {
-    this.moveTo(this.index + delta);
+    const n = this.candidates.length;
+    if (n > 0) this.moveTo((((this.index + delta) % n) + n) % n);
   }
 
   /** The next candidate that passes `usable`, starting over after the last;

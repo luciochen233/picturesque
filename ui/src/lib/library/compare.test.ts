@@ -23,16 +23,18 @@ describe("CompareState", () => {
     expect(c.candidateId).toBe(candidateId);
   });
 
-  it("moves through the candidates, skipping the pick, without moving it", () => {
+  it("moves through the candidates in a loop, skipping the pick", () => {
     const c = new CompareState([1, 2, 3, 4, 5], 3);
     const seen = [c.candidateId];
     for (let k = 0; k < 5; k++) {
       c.move(1);
       seen.push(c.candidateId);
     }
-    expect(seen).toEqual([1, 2, 4, 5, 5, 5]);
+    expect(seen).toEqual([1, 2, 4, 5, 1, 2]);
     c.move(-2);
-    expect(c.candidateId).toBe(2);
+    expect(c.candidateId).toBe(5);
+    c.move(-3);
+    expect(c.candidateId).toBe(1);
     c.moveTo(0);
     expect(c.candidateId).toBe(1);
     c.moveTo(99);
@@ -106,6 +108,10 @@ describe("CompareState", () => {
     expect(c.candidateId).toBe(5);
     expect(c.visible).toEqual([3, 4, 5]);
     c.moveTo(99);
+    expect(c.visible).toEqual([4, 5, 6]);
+    c.move(1);
+    expect(c.visible).toEqual([1, 3, 4]);
+    c.move(-1);
     expect(c.visible).toEqual([4, 5, 6]);
     c.moveTo(0);
     expect(c.visible).toEqual([1, 3, 4]);
