@@ -94,6 +94,8 @@ const END: *const c_char = null();
 pub fn init() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        use_bundled_libraries();
         let name = c"picturesque";
         // SAFETY: a valid C string; libvips may be initialized from any thread.
         let failed = unsafe { vips_init(name.as_ptr()) } != 0;
@@ -105,6 +107,35 @@ pub fn init() {
             vips_cache_set_max_mem(0);
         }
     });
+}
+
+/// Keeps the libvips of an app bundle from loading the plug-ins of a
+/// Homebrew libvips: it looks for them where it was built, and they bring a
+/// second copy of libvips, GLib and much else into the process. The app needs
+/// none of them, and has none where there is no Homebrew.
+#[cfg(target_os = "macos")]
+fn use_bundled_libraries() {
+    let Some(frameworks) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| bundled_frameworks(&exe))
+    else {
+        return;
+    };
+    if std::env::var_os("VIPSHOME").is_none() {
+        // SAFETY: libvips sets this variable itself when it is initialized,
+        // which happens right after this.
+        unsafe { std::env::set_var("VIPSHOME", frameworks) };
+    }
+}
+
+/// The folder with the libraries of the app bundle `exe` is in, if any.
+#[cfg(target_os = "macos")]
+fn bundled_frameworks(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let frameworks = exe.parent()?.parent()?.join("Frameworks");
+    frameworks
+        .join("libvips.42.dylib")
+        .is_file()
+        .then_some(frameworks)
 }
 
 /// The first line of libvips' error buffer (cleared), prefixed by `what`.
@@ -398,5 +429,25 @@ impl Image {
             g_free(data);
             Ok(bytes)
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::bundled_frameworks;
+
+    #[test]
+    fn finds_the_libraries_of_an_app_bundle_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let contents = dir.path().join("Some App.app/Contents");
+        let exe = contents.join("MacOS/app");
+        assert_eq!(bundled_frameworks(&exe), None);
+
+        let frameworks = contents.join("Frameworks");
+        std::fs::create_dir_all(&frameworks).unwrap();
+        assert_eq!(bundled_frameworks(&exe), None, "no libvips in it");
+
+        std::fs::write(frameworks.join("libvips.42.dylib"), "").unwrap();
+        assert_eq!(bundled_frameworks(&exe), Some(frameworks));
     }
 }

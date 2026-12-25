@@ -25,6 +25,7 @@
   import Loupe from "./Loupe.svelte";
   import { Regroup } from "./regroup.svelte";
   import RegroupNotice from "./RegroupNotice.svelte";
+  import { onSelectAll } from "./select-all";
   import { Selection } from "./selection.svelte";
   import { SeriesActions } from "./series-actions.svelte";
   import { Stacks } from "./stack";
@@ -216,9 +217,22 @@
       (d) => !d.matches("[data-testid=loupe]"),
     );
 
+  /** Whether keys are for the library: it is hidden while another tab is
+   * shown. */
+  const active = () => !!section?.offsetParent && !inDialog();
+
+  // Select All from macOS's Edit menu.
+  $effect(() =>
+    onSelectAll(() => {
+      if (!active()) return false;
+      // In the loupe only the page's text is kept from being selected.
+      if (cursor.loupe === null) void cursor.selectAll();
+      return true;
+    }),
+  );
+
   function onkeydown(e: KeyboardEvent) {
-    // The library is hidden while the Import tab is shown.
-    if (e.defaultPrevented || !section?.offsetParent || inDialog()) return;
+    if (e.defaultPrevented || !active()) return;
     const used = libraryKey(e, {
       cursor,
       selection,

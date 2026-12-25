@@ -114,6 +114,16 @@ test("selects every photo with Ctrl+A right after the app opens", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("selection-count")).toHaveCount(0);
 
+  // The same from a menu, as macOS's Edit menu does it: no key arrives.
+  await page.locator("[data-photo-id]").first().click();
+  await page.evaluate(() => document.execCommand("selectAll"));
+  await expect(page.getByTestId("selection-count")).toHaveText(
+    `${total} selected`,
+  );
+  expect(await page.evaluate(() => String(getSelection()))).toBe("");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("selection-count")).toHaveCount(0);
+
   // In a text field it selects the text.
   await page.getByTestId("search").fill("beach");
   await page.keyboard.press("ControlOrMeta+a");

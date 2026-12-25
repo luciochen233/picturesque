@@ -223,6 +223,29 @@ describe("Regroup merging", () => {
     expect(api.mergeSeries).toHaveBeenCalledTimes(1);
   });
 
+  it("does an action asked for while an undo is still being shown", async () => {
+    const { library, api, selection, culling, regroup } = setup();
+    selection.clickRange(0, 5);
+    await regroup.mergeSelected();
+    let finish = () => {};
+    const assign = api.assignSeries.getMockImplementation()!;
+    api.assignSeries.mockImplementationOnce(async (assignments) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return assign(assignments);
+    });
+    const undoing = culling.undo();
+    await vi.waitFor(() => expect(api.assignSeries).toHaveBeenCalled());
+
+    const first = library.groups[0]![0]!;
+    const splitting = [regroup.split(first), regroup.split(first)];
+    expect(api.splitSeries).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([undoing, ...splitting]);
+    // Once: the second press is still a repeat of the first.
+    expect(api.splitSeries).toHaveBeenCalledTimes(1);
+    expect(regroup.working).toBe(false);
+  });
+
   it("shows that it is working, and undo waits for it", async () => {
     const { library, api, selection, culling, regroup } = setup();
     const start = structuredClone(library.groups);

@@ -56,6 +56,8 @@ export class Regroup {
   notice = $state<string | null>(null);
   /** Whether a change is under way: half a second in a large library. */
   working = $state(false);
+  /** The undo or redo under way; never rejects. */
+  private reassigning: Promise<void> | null = null;
 
   constructor(
     private readonly api: RegroupApi,
@@ -179,6 +181,8 @@ export class Regroup {
     act: () => Promise<RegroupResult>,
     describe: Describe,
   ): Promise<void> {
+    // Right after an undo or redo this is a new action: it takes its turn.
+    if (this.reassigning) await this.reassigning;
     // A second key press must not act on the photos of the first.
     if (this.working) return;
     this.dismiss();
@@ -214,7 +218,16 @@ export class Regroup {
   }
 
   /** Puts photos back where they were, for undo and redo. */
-  private async assign(assignments: SeriesAssignment[]): Promise<void> {
+  private assign(assignments: SeriesAssignment[]): Promise<void> {
+    const work = this.reassign(assignments);
+    const over = () => {
+      this.reassigning = null;
+    };
+    this.reassigning = work.then(over, over);
+    return work;
+  }
+
+  private async reassign(assignments: SeriesAssignment[]): Promise<void> {
     this.dismiss();
     this.working = true;
     try {
