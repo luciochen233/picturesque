@@ -1,6 +1,7 @@
 //! Models, background analysis, taste and the critic.
 
 use super::super::*;
+use crate::background::{RunNowArgs, WaitingWork};
 use crate::ports::catalog::CatalogError;
 use crate::rules::RuleMatcher;
 
@@ -19,6 +20,7 @@ pub(in crate::api) const COMMANDS: &[&str] = &[
     "analysis_status",
     "prioritize_analysis",
     "reanalyze_photos",
+    "run_now",
 ];
 
 impl Api {
@@ -111,6 +113,14 @@ impl Api {
                     photos,
                     waiting_for_models: self.analysis.waiting_for_models(),
                 })
+            }
+            "run_now" => {
+                let RunNowArgs { work, now } = parse_args(command, args)?;
+                match work {
+                    WaitingWork::Analysis => self.analysis.run_now(now),
+                    WaitingWork::Critic => self.background_critic.run_now(now),
+                }
+                respond(Value::Null)
             }
             _ => Err(unknown_command(command)),
         }

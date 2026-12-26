@@ -2,6 +2,7 @@
   import { t } from "../i18n";
   import type { BackgroundCritiqueStatus } from "../api";
   import { styleName } from "../ai/styles";
+  import RunNow from "./RunNow.svelte";
   import {
     critiqueExtraLines,
     critiqueFailedLine,
@@ -99,6 +100,9 @@
         <li class="error-text">{failed}</li>
       {/if}
     </ul>
+    {#if critiqueLeft(status) > 0}
+      <RunNow work="critic" paused={status.paused} running={status.run_now} />
+    {/if}
   {/if}
 </section>
 

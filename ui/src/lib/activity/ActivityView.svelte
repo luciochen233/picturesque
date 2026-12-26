@@ -3,6 +3,7 @@
   import Icon from "../components/Icon.svelte";
   import { logLine } from "./log";
   import type {
+    AnalysisStatus,
     BackgroundCritiqueStatus,
     JobFilter,
     DeleteAfterImport,
@@ -12,6 +13,8 @@
   } from "../api";
   import PathInput from "../components/PathInput.svelte";
   import CritiqueCard from "./CritiqueCard.svelte";
+  import RunNow from "./RunNow.svelte";
+  import { canRunNow, pauseText } from "./pause";
   import ImmediateDeleteConfirm from "./ImmediateDeleteConfirm.svelte";
   import OriginalsOffers from "./OriginalsOffers.svelte";
   import {
@@ -25,6 +28,8 @@
     pipeline: Pipeline;
     /** Background critique progress; `null` until known. */
     critique?: BackgroundCritiqueStatus | null;
+    /** Photo analysis progress; `null` until known. */
+    analysis?: AnalysisStatus | null;
     /** Whether the view is on screen; it reloads only then. */
     visible: boolean;
     /** Whether a library folder is set; importing waits for one. */
@@ -39,6 +44,7 @@
   let {
     pipeline,
     critique = null,
+    analysis = null,
     visible,
     hasLibrary,
     inFolder = false,
@@ -226,6 +232,16 @@
       <p class="notice" data-testid="paused">
         {t("activity.paused", { reason: status.paused })}
       </p>
+    {/if}
+    {#if analysis && analysis.analyzed < analysis.total && canRunNow(analysis.paused)}
+      <div class="notice waits" data-testid="analysis-waits">
+        <span
+          >{t("activity.analysisWaits", {
+            reason: pauseText(analysis.paused!),
+          })}</span
+        >
+        <RunNow work="analysis" paused={analysis.paused} />
+      </div>
     {/if}
 
     {#if pipeline.sources.length > 0}
@@ -916,5 +932,13 @@
     grid-area: detail;
     color: var(--muted);
     overflow-wrap: anywhere;
+  }
+
+  .waits {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
   }
 </style>

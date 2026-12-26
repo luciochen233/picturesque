@@ -57,6 +57,7 @@ const PROGRESS: BackgroundCritiqueStatus = {
   enabled: true,
   running: false,
   paused: null,
+  run_now: false,
   critiqued: 120,
   stale: 0,
   missing: 880,

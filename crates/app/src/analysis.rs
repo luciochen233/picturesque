@@ -133,6 +133,9 @@ struct Queue {
     in_progress: Vec<PhotoId>,
     /// Set when there may be new work.
     wake: bool,
+    /// The user does not want to wait for an idle computer, until all
+    /// photos are analyzed.
+    run_now: bool,
     /// Counts the calls that make waiting workers look again at once.
     looks: u64,
     busy: usize,
@@ -188,6 +191,7 @@ impl AnalysisService {
                 priority: VecDeque::new(),
                 in_progress: Vec::new(),
                 wake: true,
+                run_now: false,
                 looks: 0,
                 busy: 0,
                 paused: None,
@@ -212,8 +216,14 @@ impl AnalysisService {
         if !settings.analysis {
             return None;
         }
-        // Other workers are at it.
-        let started = self.queue.lock().expect("queue lock").busy > 0;
+        let started = {
+            let q = self.queue.lock().expect("queue lock");
+            if q.run_now {
+                return None;
+            }
+            // Other workers are at it.
+            q.busy > 0
+        };
         let reason = gate.waits(settings, started)?;
         let pending = self.catalog.pending_analysis(&self.ids(), 1).ok()?;
         (!pending.is_empty()).then_some(reason)
@@ -399,6 +409,13 @@ impl AnalysisService {
         }
     }
 
+    /// Analyzes what is left without waiting for an idle computer, or lets
+    /// it wait again.
+    pub fn run_now(&self, now: bool) {
+        self.queue.lock().expect("queue lock").run_now = now;
+        self.look_again();
+    }
+
     /// Lets waiting workers look again now whether they may run (the
     /// settings changed).
     pub fn look_again(&self) {
@@ -454,6 +471,9 @@ impl AnalysisService {
             }
             None => {
                 q.wake = false;
+                if q.in_progress.is_empty() {
+                    q.run_now = false;
+                }
                 None
             }
         }

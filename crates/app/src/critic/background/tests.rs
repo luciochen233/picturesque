@@ -243,6 +243,32 @@ fn waits_until_nobody_uses_the_computer() {
 }
 
 #[test]
+fn run_now_does_not_wait_until_all_is_written() {
+    let (world, api, ids) = setup(&[0, 1000], CriticIntensity::Gentle);
+    wait_for_idle(&api);
+    *world.computer.idle.lock().unwrap() = Some(Duration::ZERO);
+    world.computer.battery.store(true, Ordering::Relaxed);
+    let step = || api.background_critic().step().unwrap();
+    let run_now = |now: bool| {
+        api.call("run_now", json!({ "work": "critic", "now": now }))
+            .unwrap();
+        assert_eq!(api.background_critic().status().unwrap().run_now, now);
+    };
+    assert_eq!(step(), Step::Paused(PauseReason::Battery));
+
+    run_now(true);
+    assert!(matches!(step(), Step::Critiqued(id, _) if id == ids[1]));
+    // Changed their mind.
+    run_now(false);
+    assert_eq!(step(), Step::Paused(PauseReason::Battery));
+    run_now(true);
+    assert!(matches!(step(), Step::Critiqued(id, _) if id == ids[0]));
+    assert_eq!(step(), Step::Finished);
+    // It was for what was left then.
+    assert!(!api.background_critic().status().unwrap().run_now);
+}
+
+#[test]
 fn skips_failed_photos_until_the_rubric_changes() {
     let (world, api, ids) = setup(&[0], CriticIntensity::Full);
     *world.critic.reply.lock().unwrap() = "I cannot say.".into();

@@ -1,3 +1,4 @@
+import type { WaitingWork } from "./generated/WaitingWork";
 import type { AiStatus } from "./generated/AiStatus";
 import type { TasteStatus } from "./generated/TasteStatus";
 import type { CriticStatus } from "./generated/CriticStatus";
@@ -66,6 +67,7 @@ export type { TasteSettings } from "./generated/TasteSettings";
 export type { CriticStatus } from "./generated/CriticStatus";
 export type { BackgroundCritiqueStatus } from "./generated/BackgroundCritiqueStatus";
 export type { PauseReason } from "./generated/PauseReason";
+export type { WaitingWork } from "./generated/WaitingWork";
 export type { CriticIntensity } from "./generated/CriticIntensity";
 export type { CriticPreset } from "./generated/CriticPreset";
 export type { CriticStyle } from "./generated/CriticStyle";
@@ -666,6 +668,12 @@ export function criticStatus(): Promise<CriticStatus> {
 /** Progress of critiquing the whole library in the background. */
 export function backgroundCritiqueStatus(): Promise<BackgroundCritiqueStatus> {
   return transport.call<BackgroundCritiqueStatus>("background_critique_status");
+}
+
+/** Lets background work run although the computer is in use, until it is
+ * done, or (`now` false) wait again. */
+export function runNow(work: WaitingWork, now: boolean): Promise<null> {
+  return transport.call<null>("run_now", { work, now });
 }
 
 /** Tells the app the user is active (the background critic yields). */

@@ -19,3 +19,12 @@ export function pauseText(reason: PauseReason): string {
     return t("pause.inUse", { count: reason.minutes });
   return t(TEXT[reason.kind]);
 }
+
+/** Whether the user may start the work all the same: it waits only so as
+ * not to disturb. */
+export function canRunNow(reason: PauseReason | null): boolean {
+  return (
+    reason !== null &&
+    ["in_use", "screen_in_use", "busy", "battery"].includes(reason.kind)
+  );
+}

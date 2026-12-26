@@ -555,6 +555,10 @@ fn analysis_waits_for_an_idle_computer_only_when_set_to() {
     assert_eq!(reason, PauseReason::InUse { minutes: 15 });
     analysis.pause(reason.clone());
     assert_eq!(analysis.status().paused, Some(reason));
+    analysis.run_now(true);
+    assert_eq!(analysis.waits(), None);
+    analysis.run_now(false);
+    assert!(analysis.waits().is_some());
 
     *world.computer.idle.lock().unwrap() = None;
     assert_eq!(analysis.waits(), None);

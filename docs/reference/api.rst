@@ -462,7 +462,7 @@ Commands
 
    .. code-block:: json
 
-      { "enabled": true, "running": true, "paused": null,
+      { "enabled": true, "running": true, "paused": null, "run_now": false,
         "critiqued": 1200, "stale": 40, "missing": 8160, "failed": 0,
         "total": 9400, "seconds_per_photo": 11.2, "seconds_left": 88000,
         "styles": [{ "style": "amateur", "critiqued": 1200, "stale": 40,
@@ -486,6 +486,13 @@ Commands
    was written in this session. The same object is sent as the
    ``background_critique_progress`` event, whenever a critique finishes or
    starts and when the pause reason changes.
+
+``run_now``
+   ``{ "work": "critic", "now": true }``; ``work`` is ``critic`` or
+   ``analysis``. Returns ``null``. Lets work that waits for an idle computer
+   (:ref:`features-background-idle`) run until it is done; ``"now": false``
+   lets it wait again. ``run_now`` in ``background_critique_status`` tells
+   whether the critic was asked to.
 
 ``report_activity``
    No arguments. Returns ``null``. The UI calls it at most every 30 seconds

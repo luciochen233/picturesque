@@ -35,6 +35,11 @@ seconds, and stops. It goes on where it was the next time.
 The pills in the top right corner and the **Activity** tab say what waits
 and why.
 
+**Run now**, in the **Activity** tab and beside the critic's progress in
+**Settings → AI critic**, starts it all the same, also on battery, and lets
+it run until everything is done. **Wait until the computer is idle** takes
+that back.
+
 Only macOS tells the time since the last input in any app and whether an
 app keeps the screen on. On Linux and Windows the time since you last used
 Picturesque counts instead.

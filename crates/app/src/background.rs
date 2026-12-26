@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::ports::computer::Computer;
@@ -83,6 +83,25 @@ impl fmt::Display for PauseReason {
             Self::Problem { message } => message,
         })
     }
+}
+
+/// Work that can be told not to wait (`run_now`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WaitingWork {
+    Analysis,
+    Critic,
+}
+
+/// Arguments of `run_now`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RunNowArgs {
+    pub work: WaitingWork,
+    /// `false` lets it wait again.
+    pub now: bool,
 }
 
 /// When the user last used the app (`report_activity`); counts where the

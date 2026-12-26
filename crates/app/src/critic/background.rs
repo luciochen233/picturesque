@@ -100,6 +100,9 @@ struct State {
     recent: VecDeque<f32>,
     running: bool,
     paused: Option<PauseReason>,
+    /// The user does not want to wait for an idle computer, until every
+    /// critique is written.
+    run_now: bool,
     /// It critiques one photo after another, so the processor is busy with
     /// that.
     started: bool,
@@ -159,6 +162,14 @@ impl BackgroundCritic {
         self.signal.notify_all();
     }
 
+    /// Writes what is left without waiting for an idle computer or mains
+    /// power, or waits again.
+    pub fn run_now(&self, now: bool) {
+        self.state.lock().expect("background lock").run_now = now;
+        self.wake();
+        self.report();
+    }
+
     pub fn stop(&self) {
         self.state.lock().expect("background lock").stopped = true;
         self.signal.notify_all();
@@ -176,8 +187,11 @@ impl BackgroundCritic {
         if let Some(problem) = status.problem {
             return Ok(Some(PauseReason::problem(problem)));
         }
-        let when_idle = settings.idle.critic;
-        if when_idle || settings.critic.intensity == CriticIntensity::Gentle {
+        let (run_now, started) = {
+            let state = self.state.lock().expect("background lock");
+            (state.run_now, state.started)
+        };
+        if settings.idle.critic || settings.critic.intensity == CriticIntensity::Gentle {
             if self.deps.pipeline.status().queued > 0 {
                 return Ok(Some(PauseReason::Import));
             }
@@ -186,14 +200,13 @@ impl BackgroundCritic {
             if analysis.running || analysis.paused.is_some_and(|reason| reason.passes()) {
                 return Ok(Some(PauseReason::Analysis));
             }
-            if self.deps.idle.computer().on_battery() {
+            if !run_now && self.deps.idle.computer().on_battery() {
                 return Ok(Some(PauseReason::Battery));
             }
         }
-        if !when_idle {
+        if run_now || !settings.idle.critic {
             return Ok(None);
         }
-        let started = self.state.lock().expect("background lock").started;
         Ok(self.deps.idle.waits(settings.idle, started))
     }
 
@@ -226,6 +239,7 @@ impl BackgroundCritic {
             }
         }
         if !settings.enabled || !settings.background {
+            self.state.lock().expect("background lock").run_now = false;
             if self.set_paused(None) {
                 self.report();
             }
@@ -252,9 +266,13 @@ impl BackgroundCritic {
             )
         };
         let Some(pair) = next else {
-            self.state.lock().expect("background lock").started = false;
+            let ran_now = {
+                let mut state = self.state.lock().expect("background lock");
+                state.started = false;
+                std::mem::take(&mut state.run_now)
+            };
             // A decision or a series changed what the rules match.
-            if cleared || !reported {
+            if cleared || ran_now || !reported {
                 self.report_plan(&settings, &plan);
             }
             return Ok(Step::Finished);

@@ -155,6 +155,7 @@ mod tests {
             enabled: true,
             running,
             paused: None,
+            run_now: false,
             critiqued,
             stale: 0,
             missing: total - critiqued,

@@ -20,6 +20,11 @@ running: boolean,
  */
 paused: PauseReason | null, 
 /**
+ * Whether the user asked it not to wait for an idle computer
+ * (`run_now`).
+ */
+run_now: boolean, 
+/**
  * Critiques, one per photo and style that runs for it, written with
  * the current model and instructions. The counts below are of
  * critiques too.

@@ -2,6 +2,7 @@
   import { t } from "../i18n";
   import type { BackgroundCritiqueStatus, CriticIntensity } from "../api";
   import { pauseText } from "../activity/pause";
+  import RunNow from "../activity/RunNow.svelte";
   import { formatTimeLeft } from "./duration";
   import { styleName, type StyleDraft } from "./styles";
 
@@ -99,6 +100,13 @@
         {/if}
       {/if}
     </p>
+    {#if !unsaved && progress?.enabled && !done}
+      <RunNow
+        work="critic"
+        paused={progress.paused}
+        running={progress.run_now}
+      />
+    {/if}
     {#if !unsaved && progress?.enabled && progress.styles.length > 1}
       <ul class="hint muted" data-testid="critic-style-progress">
         {#each progress.styles as s (s.style)}

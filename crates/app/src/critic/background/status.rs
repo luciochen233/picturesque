@@ -21,6 +21,9 @@ pub struct BackgroundCritiqueStatus {
     pub running: bool,
     /// Why it waits, or `null`.
     pub paused: Option<PauseReason>,
+    /// Whether the user asked it not to wait for an idle computer
+    /// (`run_now`).
+    pub run_now: bool,
     /// Critiques, one per photo and style that runs for it, written with
     /// the current model and instructions. The counts below are of
     /// critiques too.
@@ -92,6 +95,7 @@ impl BackgroundCritic {
             enabled: settings.enabled && settings.background,
             running: state.running,
             paused: state.paused.clone(),
+            run_now: state.run_now,
             critiqued: sum(|s| s.critiqued),
             stale,
             missing,

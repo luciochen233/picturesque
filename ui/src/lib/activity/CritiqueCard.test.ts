@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as api from "../api";
 import CritiqueCard from "./CritiqueCard.svelte";
 import { STATUS } from "./critique.test";
 
@@ -46,5 +47,29 @@ describe("CritiqueCard", () => {
       screen.getByRole("button", { name: "Open Settings" }),
     );
     expect(onsettings).toHaveBeenCalled();
+  });
+
+  it("offers to start what waits for an idle computer, and to wait again", async () => {
+    const call = vi.spyOn(api, "runNow").mockResolvedValue(null);
+    const waiting = {
+      ...STATUS,
+      running: false,
+      paused: { kind: "in_use", minutes: 15 } as const,
+    };
+    const { rerender } = render(CritiqueCard, { status: waiting });
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(call).toHaveBeenLastCalledWith("critic", true);
+
+    await rerender({ status: { ...waiting, paused: null, run_now: true } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Wait until the computer is idle" }),
+    );
+    expect(call).toHaveBeenLastCalledWith("critic", false);
+
+    // Something to put right: starting would not help.
+    await rerender({
+      status: { ...waiting, paused: { kind: "problem", message: "No model." } },
+    });
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
   });
 });

@@ -240,6 +240,7 @@
           <ActivityView
             {pipeline}
             critique={critiqueProgress.status}
+            analysis={analysis.status}
             visible={tab === "activity"}
             hasLibrary={settings === null || !!settings.library_root}
             {inFolder}

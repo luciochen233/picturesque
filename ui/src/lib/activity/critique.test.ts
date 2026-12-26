@@ -6,6 +6,7 @@ export const STATUS: BackgroundCritiqueStatus = {
   enabled: true,
   running: true,
   paused: null,
+  run_now: false,
   critiqued: 3,
   stale: 1,
   missing: 6,
