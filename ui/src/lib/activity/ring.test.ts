@@ -61,9 +61,11 @@ describe("ringState", () => {
       ringState({ ...idle, queued: 3, paused: "The disk is full" }, null),
     ).toMatchObject({ label: "Import paused", tone: "paused" });
     expect(
-      ringState(idle, { ...analysis(10), paused: "Cache full; retrying" })
+      ringState(idle, { ...analysis(10), paused: { kind: "cache_full" } })
         ?.details[1],
-    ).toBe("Analysis paused: Cache full (10 / 40)");
+    ).toBe(
+      "Analysis paused: the disk holding the thumbnail cache is full (10 / 40)",
+    );
   });
 
   it("is done when nothing waits, and keeps counting failures", () => {

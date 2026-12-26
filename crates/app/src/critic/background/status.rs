@@ -9,6 +9,7 @@ use ts_rs::TS;
 
 use super::BackgroundCritic;
 use super::plan::Plan;
+use crate::background::PauseReason;
 use crate::ports::catalog::CatalogError;
 use crate::ports::events::AppEvent;
 use crate::settings::{CriticPreset, CriticSettings};
@@ -23,7 +24,7 @@ pub struct BackgroundCritiqueStatus {
     /// Whether it is writing a critique now.
     pub running: bool,
     /// Why it waits, or `null`.
-    pub paused: Option<String>,
+    pub paused: Option<PauseReason>,
     /// Critiques, one per photo and style that runs for it, written with
     /// the current model and instructions. The counts below are of
     /// critiques too.
@@ -87,7 +88,7 @@ impl Activity {
 
 impl BackgroundCritic {
     /// Sets why it waits; reports it if that changed.
-    pub(super) fn set_paused(&self, reason: Option<String>) {
+    pub(super) fn set_paused(&self, reason: Option<PauseReason>) {
         let changed = {
             let mut state = self.state.lock().expect("background lock");
             let changed = state.paused != reason;

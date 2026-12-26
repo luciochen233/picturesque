@@ -16,6 +16,7 @@ use picturesque_core::pixels::RgbImage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::background::PauseReason;
 use crate::ports::catalog::{AnalyzerId, CatalogError, PhotoCatalog};
 use crate::ports::events::{AppEvent, EventSink};
 use crate::ports::pixels::PixelLoader;
@@ -86,8 +87,8 @@ pub struct AnalysisStatus {
     pub total: usize,
     /// Whether workers are busy.
     pub running: bool,
-    /// Why analysis waits (a disk is full), or `null`.
-    pub paused: Option<String>,
+    /// Why analysis waits, or `null`.
+    pub paused: Option<PauseReason>,
     /// What is not analyzed until its model is downloaded (for example
     /// "faces and closed eyes").
     pub waiting_for_models: Vec<String>,
@@ -133,15 +134,10 @@ struct Queue {
     wake: bool,
     busy: usize,
     /// Why analysis waits; it tries again after `PAUSE_RETRY`.
-    paused: Option<String>,
+    paused: Option<PauseReason>,
     /// Set by [`AnalysisService::stop`]: workers exit.
     stopped: bool,
 }
-
-const CACHE_FULL: &str =
-    "the disk holding the thumbnail cache is full; analysis continues when space is freed";
-const CATALOG_FULL: &str =
-    "the disk holding the catalog is full; analysis continues when space is freed";
 
 /// While a disk is full, how often analysis tries again.
 const PAUSE_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
@@ -403,7 +399,7 @@ impl AnalysisService {
     /// `{"error": ...}` result so the photo is not retried forever; a full
     /// disk is not the photo's fault, so it stores nothing and returns why
     /// analysis must wait.
-    fn process(&self, id: PhotoId) -> Result<(), String> {
+    fn process(&self, id: PhotoId) -> Result<(), PauseReason> {
         let ids = self.ids();
         let Ok(Some(photo)) = self.catalog.photo(id) else {
             return Ok(());
@@ -424,7 +420,7 @@ impl AnalysisService {
             .map_err(|e| e.to_string())
             .and_then(|path| self.pixels.load(&path, ANALYSIS_EDGE));
         if image.is_err() && self.thumbnails.cache_full() {
-            return Err(CACHE_FULL.into());
+            return Err(PauseReason::CacheFull);
         }
         for analyzer in needed {
             let result = match &image {
@@ -438,7 +434,7 @@ impl AnalysisService {
             };
             if let Err(CatalogError::Full) = self.catalog.store_analysis(id, analyzer.id(), &result)
             {
-                return Err(CATALOG_FULL.into());
+                return Err(PauseReason::CatalogFull);
             }
         }
         Ok(())

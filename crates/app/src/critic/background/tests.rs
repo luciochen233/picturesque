@@ -179,9 +179,9 @@ fn gentle_waits_on_battery_and_full_does_not() {
     let (world, api, _ids) = setup(&[0], CriticIntensity::Gentle);
     world.power.0.store(true, Ordering::Relaxed);
     let step = api.background_critic().step().unwrap();
-    assert_eq!(step, Step::Paused("Paused on battery power.".into()));
+    assert_eq!(step, Step::Paused(PauseReason::Battery));
     let status = api.background_critic().status().unwrap();
-    assert_eq!(status.paused.as_deref(), Some("Paused on battery power."));
+    assert_eq!(status.paused, Some(PauseReason::Battery));
     assert!(world.critic.asked.lock().unwrap().is_empty());
 
     set_critic(&api, critic_json(true, true, "full", Value::Null));
@@ -358,7 +358,7 @@ fn an_unreachable_server_pauses_without_failing_the_photo() {
     world.critic.ask_unreachable.store(true, Ordering::Relaxed);
     let step = api.background_critic().step().unwrap();
     assert!(
-        matches!(&step, Step::Paused(r) if r.contains("connection lost")),
+        matches!(&step, Step::Paused(r) if r.to_string().contains("connection lost")),
         "{step:?}"
     );
     let status = api.background_critic().status().unwrap();
@@ -384,7 +384,7 @@ fn three_failures_in_a_row_pause_and_a_settings_change_resets() {
     }
     let step = api.background_critic().step().unwrap();
     assert!(
-        matches!(&step, Step::Paused(r) if r.starts_with("Several critiques in a row failed: ")),
+        matches!(&step, Step::Paused(r) if r.to_string().starts_with("Several critiques in a row failed: ")),
         "{step:?}"
     );
     assert_eq!(api.background_critic().status().unwrap().failed, 3);

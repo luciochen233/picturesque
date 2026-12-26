@@ -65,6 +65,7 @@ export type { TasteStatus } from "./generated/TasteStatus";
 export type { TasteSettings } from "./generated/TasteSettings";
 export type { CriticStatus } from "./generated/CriticStatus";
 export type { BackgroundCritiqueStatus } from "./generated/BackgroundCritiqueStatus";
+export type { PauseReason } from "./generated/PauseReason";
 export type { CriticIntensity } from "./generated/CriticIntensity";
 export type { CriticPreset } from "./generated/CriticPreset";
 export type { CriticStyle } from "./generated/CriticStyle";

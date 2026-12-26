@@ -1,5 +1,6 @@
 import type { AnalysisStatus, PipelineStatus } from "../api";
 import { t } from "../i18n";
+import { pauseText } from "./pause";
 
 /** What the header's progress ring shows. */
 export interface Ring {
@@ -41,7 +42,7 @@ function analysisLine(a: AnalysisStatus | null): string | null {
   const remaining = a.total - a.analyzed;
   if (a.paused && remaining > 0)
     return t("ring.analysisPausedLine", {
-      reason: a.paused.split(";")[0]!,
+      reason: pauseText(a.paused),
       done: a.analyzed,
       total: a.total,
     });

@@ -1,6 +1,7 @@
 import type { BackgroundCritiqueStatus } from "../api";
 import { formatTimeLeft } from "../ai/duration";
 import { styleName } from "../ai/styles";
+import { pauseText } from "./pause";
 import type { Ring } from "./ring";
 import { t } from "../i18n";
 
@@ -13,7 +14,7 @@ export function critiqueLeft(s: BackgroundCritiqueStatus): number {
 export function critiqueHeadline(s: BackgroundCritiqueStatus): string {
   const left = critiqueLeft(s);
   if (s.paused && left > 0)
-    return t("critique.pausedLine", { reason: s.paused });
+    return t("critique.pausedLine", { reason: pauseText(s.paused) });
   if (left > 0)
     return t(s.running ? "critique.runningLine" : "critique.waitingLine", {
       done: s.critiqued,

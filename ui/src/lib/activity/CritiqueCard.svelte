@@ -24,15 +24,13 @@
       : 0,
   );
   const phase = $derived(
-    !status
-      ? ""
-      : status.paused && !status.running
-        ? "paused"
-        : status.running
-          ? "running"
-          : critiqueLeft(status) > 0
-            ? "waiting"
-            : "done",
+    !status || (status.paused && !status.running)
+      ? "paused"
+      : status.running
+        ? "running"
+        : critiqueLeft(status) > 0
+          ? "waiting"
+          : "done",
   );
 </script>
 
@@ -40,7 +38,9 @@
   <div class="heading">
     <h2 id="critique-title">{t("critique.title")}</h2>
     {#if status?.enabled}
-      <span class="muted" data-testid="activity-critique-state">{phase}</span>
+      <span class="muted" data-testid="activity-critique-state"
+        >{t(`critique.phase.${phase}`)}</span
+      >
     {/if}
   </div>
   {#if !status?.enabled}

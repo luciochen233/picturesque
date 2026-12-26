@@ -470,8 +470,10 @@ Commands
 
    ``enabled`` means the background critic is on (and critiques are on).
    ``running`` means it is writing a critique now. ``paused`` is the reason
-   it waits, for example for the import, analysis, battery power, or a model
-   that is not downloaded, or ``null``. The other numbers count critiques,
+   it waits, or ``null``: an object whose ``kind`` the UI words in the user's
+   language, for example ``{ "kind": "import" }`` or ``{ "kind": "battery" }``;
+   ``{ "kind": "problem", "message": "…" }`` is something to put right, such as
+   a model that is not downloaded. The other numbers count critiques,
    one for each style that runs and each photo its rule takes, rejects
    excluded: ``critiqued`` those by the current model, rubric and prompt,
    ``stale`` those by another one, to be redone, ``missing`` those not
@@ -603,7 +605,8 @@ Commands
    No arguments. ``{ "analyzed": 120, "total": 300, "running": true,
    "paused": null, "waiting_for_models": ["AI scores and similar photos"],
    "ai_unavailable": null }``: photos with every analysis done, all
-   photos, whether workers are busy, why analysis waits (a full disk), if
+   photos, whether workers are busy, why analysis waits (``{ "kind":
+   "cache_full" }`` or another reason, as in ``background_critique_status``), if
    it does (:doc:`/architecture/decisions/0011-resumable-background-analysis`),
    what is not analyzed until its AI model is downloaded (empty with every
    model downloaded; analyses nothing uses with the current settings are left

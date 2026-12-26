@@ -28,6 +28,7 @@ use picturesque_core::photo::PhotoId;
 
 use super::{CritiqueError, CritiqueService};
 use crate::analysis::AnalysisService;
+use crate::background::PauseReason;
 use crate::pipeline::ImportPipeline;
 use crate::ports::catalog::{CatalogError, PhotoCatalog};
 use crate::ports::critic::CriticError;
@@ -62,7 +63,7 @@ pub enum Step {
     /// Turned off.
     Off,
     /// Cannot work now, and why.
-    Paused(String),
+    Paused(PauseReason),
     /// Every photo has a current critique in the styles that run for it.
     Finished,
     Critiqued(PhotoId, CriticPreset),
@@ -103,7 +104,7 @@ struct State {
     /// Seconds of recent critiques, newest last.
     recent: VecDeque<f32>,
     running: bool,
-    paused: Option<String>,
+    paused: Option<PauseReason>,
     /// The counts last sent to the UI.
     reported: Vec<StyleProgress>,
     wake: bool,
@@ -172,25 +173,25 @@ impl BackgroundCritic {
     }
 
     /// Why it cannot work now, or `None`.
-    fn pause_reason(&self, settings: &CriticSettings) -> Result<Option<String>, CatalogError> {
+    fn pause_reason(&self, settings: &CriticSettings) -> Result<Option<PauseReason>, CatalogError> {
         let status = self.deps.critiques.status()?;
         if let Some(problem) = status.problem {
-            return Ok(Some(problem));
+            return Ok(Some(PauseReason::problem(problem)));
         }
         Ok(match settings.intensity {
             CriticIntensity::Gentle => {
                 if self.deps.pipeline.status().queued > 0 {
-                    Some("Waiting for the import to finish.".into())
+                    Some(PauseReason::Import)
                 } else if self.deps.analysis.status().running {
-                    Some("Waiting for analysis to finish.".into())
+                    Some(PauseReason::Analysis)
                 } else if self.deps.power.on_battery() {
-                    Some("Paused on battery power.".into())
+                    Some(PauseReason::Battery)
                 } else {
                     None
                 }
             }
             CriticIntensity::WhenIdle => (self.deps.activity.idle_for() < IDLE_AFTER)
-                .then(|| "Waits until Picturesque has not been used for a few minutes.".into()),
+                .then(|| PauseReason::problem("the app is in use")),
             CriticIntensity::Full => None,
         })
     }
@@ -272,7 +273,7 @@ impl BackgroundCritic {
                 Err(CritiqueError::Catalog(e)) => return Err(e),
                 // The server went away: wait, the photo is fine.
                 Err(e @ CritiqueError::Server(CriticError::Unreachable(_))) => {
-                    let reason = e.to_string();
+                    let reason = PauseReason::problem(e);
                     state.paused = Some(reason.clone());
                     Step::Paused(reason)
                 }
@@ -281,7 +282,8 @@ impl BackgroundCritic {
                     state.failures += 1;
                     if state.failures >= MAX_FAILURES {
                         state.failures = 0;
-                        let reason = format!("Several critiques in a row failed: {e}");
+                        let reason =
+                            PauseReason::problem(format!("Several critiques in a row failed: {e}"));
                         state.paused = Some(reason.clone());
                         Step::Paused(reason)
                     } else {

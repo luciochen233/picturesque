@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::{ANALYSIS_EDGE, AnalysisInput, AnalysisService, AnalysisStatus, Analyzer};
 use crate::api::Api;
+use crate::background::PauseReason;
 use crate::ports::catalog::{AnalyzerId, PhotoCatalog};
 use crate::ports::events::AppEvent;
 use crate::ports::settings::SettingsStore;
@@ -448,7 +449,7 @@ fn a_full_cache_disk_pauses_analysis_instead_of_storing_errors() {
     assert_eq!(analysis.run_until_idle(), 0);
     assert!(result(&world, ids[0], "sharpness").is_none());
     let status = analysis.status();
-    assert!(status.paused.unwrap().contains("thumbnail cache is full"));
+    assert_eq!(status.paused, Some(PauseReason::CacheFull));
     assert_eq!((status.analyzed, status.total), (0, 1));
 }
 
@@ -463,13 +464,7 @@ fn a_full_catalog_disk_pauses_analysis_until_space_is_freed() {
     assert_eq!(analysis.run_until_idle(), 0);
     // It stopped at the first photo instead of going round in circles.
     assert_eq!(analyzer.seen().len(), 1);
-    assert!(
-        analysis
-            .status()
-            .paused
-            .unwrap()
-            .contains("catalog is full")
-    );
+    assert_eq!(analysis.status().paused, Some(PauseReason::CatalogFull));
 
     world.catalog.full.store(false, Ordering::Relaxed);
     assert_eq!(analysis.run_until_idle(), 2);

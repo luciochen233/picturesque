@@ -23,7 +23,12 @@ describe("critiqueRing", () => {
     ).toBeNull();
     // On, but no style runs: nothing to wait for.
     expect(
-      critiqueRing({ ...STATUS, styles: [], total: 0, paused: "on battery" }),
+      critiqueRing({
+        ...STATUS,
+        styles: [],
+        total: 0,
+        paused: { kind: "battery" },
+      }),
     ).toBeNull();
   });
 
@@ -42,11 +47,11 @@ describe("critiqueRing", () => {
     const ring = critiqueRing({
       ...STATUS,
       running: false,
-      paused: "You are using the app",
+      paused: { kind: "import" },
     });
     expect(ring?.tone).toBe("paused");
     expect(ring?.label).toBe("Critique paused · 3 / 10");
-    expect(ring?.details[0]).toContain("You are using the app");
+    expect(ring?.details[0]).toContain("photos are being imported");
   });
 
   it("shows failures and timing in the details", () => {

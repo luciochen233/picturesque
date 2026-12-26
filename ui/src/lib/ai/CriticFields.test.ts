@@ -182,9 +182,9 @@ describe("CriticFields background critique", () => {
   });
 
   it("shows why it waits", () => {
-    setup({ progress: { ...PROGRESS, paused: "on battery" } });
+    setup({ progress: { ...PROGRESS, paused: { kind: "battery" } } });
     expect(screen.getByTestId("critic-progress")).toHaveTextContent(
-      "Paused: on battery",
+      "Paused: the computer runs on battery.",
     );
   });
 

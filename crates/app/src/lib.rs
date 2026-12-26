@@ -8,6 +8,7 @@
 pub mod ai;
 pub mod analysis;
 pub mod api;
+pub mod background;
 pub mod clear;
 pub mod critic;
 pub mod embeddings;

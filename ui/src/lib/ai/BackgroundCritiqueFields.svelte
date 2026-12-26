@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import type { BackgroundCritiqueStatus, CriticIntensity } from "../api";
+  import { pauseText } from "../activity/pause";
   import { formatTimeLeft } from "./duration";
   import { styleName, type StyleDraft } from "./styles";
 
@@ -96,7 +97,7 @@
         {#if done}
           {t("background.done")}
         {:else if progress.paused}
-          {t("background.paused", { reason: progress.paused })}
+          {t("background.paused", { reason: pauseText(progress.paused) })}
         {:else if progress.running}
           {t("background.running")}
         {/if}

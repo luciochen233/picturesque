@@ -123,6 +123,7 @@ impl Latest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::background::PauseReason;
     use crate::pipeline::ActiveJob;
     use crate::ports::pipeline::JobStage;
 
@@ -239,7 +240,7 @@ mod tests {
         assert!(!seen(&[AppEvent::PipelineProgress(paused)]).busy());
 
         let mut waiting = analysis(true, 1, 3);
-        waiting.paused = Some("on battery".into());
+        waiting.paused = Some(PauseReason::Battery);
         assert!(!seen(&[AppEvent::AnalysisProgress(waiting)]).busy());
     }
 
