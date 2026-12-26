@@ -274,10 +274,8 @@ fn numbers_before(text: &str, unit: &str) -> Vec<f32> {
     text.match_indices(unit)
         .filter_map(|(at, _)| {
             let head = text[..at].trim_end();
-            let start = head
-                .rfind(|c: char| !(c.is_ascii_digit() || c == '.'))
-                .map_or(0, |i| i + 1);
-            number(&head[start..], true)
+            let before = head.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            number(&head[before.len()..], true)
         })
         .collect()
 }

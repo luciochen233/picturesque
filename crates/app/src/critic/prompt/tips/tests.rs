@@ -1,6 +1,6 @@
 use picturesque_core::metadata::{CaptureMetadata, Exposure};
 
-use super::{lens_can, tip_fits};
+use super::{lens_can, numbers_before, tip_fits};
 
 fn shot(f: f32, mm: f32, iso: u32) -> Exposure {
     Exposure {
@@ -352,5 +352,18 @@ fn an_off_centre_subject_alone_is_no_flaw() {
             "{weakness}"
         );
         assert!(c.issues.contains(&super::Issue::BusyBackground));
+    }
+}
+
+#[test]
+fn reads_values_beside_characters_of_several_bytes() {
+    for (text, want) in [
+        ("use 24–70mm", vec![70.0]),
+        ("use “50mm”", vec![50.0]),
+        ("用 35 mm", vec![35.0]),
+        ("用35mm", vec![35.0]),
+        ("a few mm", vec![]),
+    ] {
+        assert_eq!(numbers_before(text, "mm"), want, "{text}");
     }
 }
