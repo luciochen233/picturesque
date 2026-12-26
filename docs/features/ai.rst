@@ -376,6 +376,8 @@ each reply and drops, without showing or storing them:
 
 - flaws that call something *slightly* soft: the model sees a copy of 768
   pixels, in which that cannot be told;
+- flaws that only say the subject is off-centre, unless something is cut off
+  or hidden by it. The model says this of most photos;
 - tips that suggest the setting the photo was already shot with, or an
   aperture the lens does not have ("f/2.8" for a 24-120mm f/4);
 - tips that contradict themselves: a larger f-number for a shallower depth

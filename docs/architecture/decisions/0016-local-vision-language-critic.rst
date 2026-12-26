@@ -410,8 +410,10 @@ no strength at all. Decisions for **prompt version 7**:
 - **What the model cannot do is checked in code**, not asked for. Naming an
   error in the instructions can cause it: a sentence saying that a small copy
   always looks a little soft, and that this is no flaw, raised the photos
-  called out of focus from 7 of 15 to 12. So the app drops claims of slight
-  softness, apertures the lens does not have, a lower ISO for low light
+  called out of focus from 7 of 15 to 12. And telling it does not always
+  help: a subject off the centre was named a flaw in 11 of 15 critiques, and
+  still in 8 once the instructions said that it is none. So the app drops
+  claims of slight softness, flaws that say no more than "off-centre", apertures the lens does not have, a lower ISO for low light
   and edits that are no edits.
 
 Measured with the built-in model on 36 photos: 25 of an indoor party, 5

@@ -306,3 +306,51 @@ fn slight_softness_is_not_believed() {
         assert!(c.issues.contains(&super::Issue::BusyBackground));
     }
 }
+
+#[test]
+fn an_off_centre_subject_alone_is_no_flaw() {
+    // (weakness, kept, whether its kind stays)
+    let cases = [
+        (
+            "Subject placement is off-center, with the hands pulled to the right.",
+            false,
+            false,
+        ),
+        (
+            "The couple is slightly off-centre, pulling the eye to the cake.",
+            false,
+            false,
+        ),
+        // Something is lost by it.
+        (
+            "The couple is off-center, with her body cut off by the frame.",
+            true,
+            true,
+        ),
+        (
+            "The dog is off-center and the hand blocks its head.",
+            true,
+            true,
+        ),
+        (
+            "The composition is unbalanced by the empty wall.",
+            true,
+            true,
+        ),
+    ];
+    for (weakness, kept, kind) in cases {
+        let mut c: super::Critique = serde_json::from_value(serde_json::json!({
+            "summary": "A room.", "rating": 5,
+            "weaknesses": [weakness, "Cups clutter the table."],
+            "issues": ["subject_placement", "busy_background"] }))
+        .unwrap();
+        c.check_against(&CaptureMetadata::default());
+        assert_eq!(c.weaknesses.len(), 1 + usize::from(kept), "{weakness}");
+        assert_eq!(
+            c.issues.contains(&super::Issue::SubjectPlacement),
+            kind,
+            "{weakness}"
+        );
+        assert!(c.issues.contains(&super::Issue::BusyBackground));
+    }
+}

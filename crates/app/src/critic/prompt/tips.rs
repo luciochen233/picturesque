@@ -93,25 +93,52 @@ const HARDLY_SOFT: [&str; 6] = [
 /// Words of a flaw that is about focus.
 const FOCUS: [&str; 4] = ["focus", "soft", "blur", "sharp"];
 
+/// Words that make an off-centre subject a flaw: something is lost by it.
+const LOST: [&str; 8] = [
+    "cut off",
+    "cutting off",
+    "cuts off",
+    "cropped",
+    "block",
+    "obscure",
+    "hidden",
+    "too close to",
+];
+
+/// Words of a flaw that is about where things are.
+const PLACE: [&str; 4] = ["placement", "composition", "center", "centre"];
+
+fn has(text: &str, words: &[&str]) -> bool {
+    let text = text.to_lowercase();
+    words.iter().any(|w| text.contains(w))
+}
+
+/// Whether the flaw is only that the subject is not in the middle, which is
+/// as often a strength. The model says it of most photos, told or not that
+/// it is no flaw, and Insights would make it the first thing to work on.
+fn only_off_centre(flaw: &str) -> bool {
+    has(flaw, &["off-cent", "off cent"]) && !has(flaw, &LOST)
+}
+
 impl Critique {
-    /// Removes the flaws nobody could see in the small copy the model gets.
-    pub(super) fn drop_unseen_flaws(&mut self) {
-        let before = self.weaknesses.len();
-        let has = |text: &str, words: &[&str]| {
-            let text = text.to_lowercase();
-            words.iter().any(|w| text.contains(w))
+    /// Removes the flaws that are none or that nobody could see in the small
+    /// copy the model gets. The kind goes too, unless another flaw is of it.
+    pub(super) fn drop_false_flaws(&mut self) {
+        let mut drop = |is_false: &dyn Fn(&str) -> bool, kind: Issue, words: &[&str]| {
+            let before = self.weaknesses.len();
+            self.weaknesses.retain(|w| !is_false(w));
+            if self.weaknesses.len() < before && !self.weaknesses.iter().any(|w| has(w, words)) {
+                self.issues.retain(|i| *i != kind);
+            }
         };
-        self.weaknesses.retain(|w| !has(w, &HARDLY_SOFT));
-        // Its kind goes with it, unless another flaw is about focus.
-        if self.weaknesses.len() < before && !self.weaknesses.iter().any(|w| has(w, &FOCUS)) {
-            self.issues.retain(|i| *i != Issue::MissedFocus);
-        }
+        drop(&|w| has(w, &HARDLY_SOFT), Issue::MissedFocus, &FOCUS);
+        drop(&only_off_centre, Issue::SubjectPlacement, &PLACE);
     }
 
     /// Removes the camera tips and improvements that contradict the shot or
     /// its kind of photo, and the edits that are none.
     pub(in crate::critic) fn check_against(&mut self, photo: &CaptureMetadata) {
-        self.drop_unseen_flaws();
+        self.drop_false_flaws();
         let shot = &photo.exposure;
         let widest = photo.lens.as_deref().and_then(smallest_f_number);
         let context = self.scene.is_some_and(Scene::wants_context);
