@@ -1,13 +1,16 @@
-//! Checks the advice against the shot data. A small model sometimes
+//! Checks the flaws and the advice against what the model can know, first of
+//! all the shot data. A small model sometimes
 //! suggests the setting the photo was already taken with ("use f/4 at
-//! 12 mm" for an f/4, 12 mm shot) or states the effect of the aperture the
-//! wrong way round ("f/5.6 for a shallower depth of field"). Such a tip is
-//! dropped rather than shown; precision matters more than keeping every
-//! tip.
+//! 12 mm" for an f/4, 12 mm shot), states the effect of the aperture the
+//! wrong way round ("f/5.6 for a shallower depth of field"), promises a
+//! higher ISO without noise, lowers the ISO for low light, names an aperture the lens does not have or
+//! lists a new shot among the edits. Such a tip is dropped rather than shown;
+//! precision matters more than keeping every tip.
 
-use picturesque_core::metadata::Exposure;
+use picturesque_core::metadata::{CaptureMetadata, Exposure};
 
-use super::{Critique, Scene};
+use super::request::smallest_f_number;
+use super::{Critique, Issue, Scene};
 
 /// Words that make a mention of a value a suggestion to use it.
 const CHANGE_WORDS: [&str; 9] = [
@@ -23,11 +26,14 @@ const CHANGE_WORDS: [&str; 9] = [
 ];
 
 /// Phrases that promise a shallower depth of field or more blur.
-const SHALLOWER: [&str; 4] = [
+const SHALLOWER: [&str; 7] = [
     "shallow",
     "blurrier background",
     "more background blur",
     "separate the subject",
+    "reduce background clutter",
+    "reducing background clutter",
+    "less background clutter",
 ];
 
 /// Phrases that promise a deeper depth of field.
@@ -39,15 +45,93 @@ const DEEPER: [&str; 5] = [
     "sharper throughout",
 ];
 
+/// Phrases that promise less noise.
+const LESS_NOISE: [&str; 6] = [
+    "without noise",
+    "without introducing",
+    "without adding noise",
+    "less noise",
+    "reduce noise",
+    "reducing noise",
+];
+
+/// Phrases for what only a higher ISO helps with.
+const NEEDS_MORE_ISO: [&str; 7] = [
+    "low light",
+    "low-light",
+    "dim ",
+    "faster shutter",
+    "increase iso",
+    "increase the iso",
+    "raise the iso",
+];
+
+/// Words that belong to taking a photo, not to editing it.
+const NEW_SHOT: [&str; 8] = [
+    "reshoot",
+    "re-shoot",
+    "retake",
+    "shutter speed",
+    "aperture",
+    "f/",
+    "tripod",
+    "focus mode",
+];
+
+/// Hedged claims of softness. The model sees a copy of 768 pixels, in which
+/// a slightly soft face and a sharp one look the same; it says this of sharp
+/// photos too.
+const HARDLY_SOFT: [&str; 6] = [
+    "slightly soft",
+    "slightly out of focus",
+    "slightly blurr",
+    "slightly unsharp",
+    "softly out of focus",
+    "a bit soft",
+];
+
+/// Words of a flaw that is about focus.
+const FOCUS: [&str; 4] = ["focus", "soft", "blur", "sharp"];
+
 impl Critique {
+    /// Removes the flaws nobody could see in the small copy the model gets.
+    pub(super) fn drop_unseen_flaws(&mut self) {
+        let before = self.weaknesses.len();
+        let has = |text: &str, words: &[&str]| {
+            let text = text.to_lowercase();
+            words.iter().any(|w| text.contains(w))
+        };
+        self.weaknesses.retain(|w| !has(w, &HARDLY_SOFT));
+        // Its kind goes with it, unless another flaw is about focus.
+        if self.weaknesses.len() < before && !self.weaknesses.iter().any(|w| has(w, &FOCUS)) {
+            self.issues.retain(|i| *i != Issue::MissedFocus);
+        }
+    }
+
     /// Removes the camera tips and improvements that contradict the shot or
-    /// its kind of photo.
-    pub(in crate::critic) fn check_against(&mut self, shot: &Exposure) {
+    /// its kind of photo, and the edits that are none.
+    pub(in crate::critic) fn check_against(&mut self, photo: &CaptureMetadata) {
+        self.drop_unseen_flaws();
+        let shot = &photo.exposure;
+        let widest = photo.lens.as_deref().and_then(smallest_f_number);
         let context = self.scene.is_some_and(Scene::wants_context);
-        let keep = |tip: &String| tip_fits(tip, shot) && !(context && blurs_background(tip, shot));
+        let keep = |tip: &String| {
+            tip_fits(tip, shot)
+                && lens_can(tip, widest)
+                && !(context && blurs_background(tip, shot))
+        };
         self.camera_tips.retain(keep);
         self.improvements.retain(keep);
+        self.fix_steps.retain(|step| is_an_edit(step));
     }
+}
+
+/// Whether a step can be done to the photo as it is. A crop only takes away,
+/// so one "to include" something is none.
+fn is_an_edit(step: &str) -> bool {
+    let text = step.to_lowercase();
+    !(NEW_SHOT.iter().any(|w| text.contains(w))
+        || (text.contains("crop") && text.contains("to include")))
 }
 
 fn tip_fits(tip: &str, shot: &Exposure) -> bool {
@@ -55,7 +139,9 @@ fn tip_fits(tip: &str, shot: &Exposure) -> bool {
     let suggests = CHANGE_WORDS.iter().any(|w| text.contains(w));
     let apertures = numbers_after(&text, "f/");
     let lengths = numbers_before(&text, "mm");
-    let isos = numbers_after(&text, "iso ");
+    // "ISO 800" and "increase the ISO to 800".
+    let mut isos = numbers_after(&text, "iso ");
+    isos.extend(numbers_after(&text, "iso to "));
 
     if suggests
         && (all_equal(&apertures, shot.f_number)
@@ -64,11 +150,39 @@ fn tip_fits(tip: &str, shot: &Exposure) -> bool {
     {
         return false;
     }
+    // A higher ISO always adds noise.
+    if LESS_NOISE.iter().any(|p| text.contains(p))
+        && (text.contains("higher iso")
+            || shot
+                .iso
+                .is_some_and(|was| isos.iter().any(|new| *new > was as f32)))
+    {
+        return false;
+    }
+    // "Increase ISO to 800" for a photo taken at 1250.
+    if NEEDS_MORE_ISO.iter().any(|p| text.contains(p))
+        && shot
+            .iso
+            .is_some_and(|was| !isos.is_empty() && isos.iter().all(|new| *new <= was as f32))
+    {
+        return false;
+    }
     // The effect of the aperture, against the one in use.
-    if let (Some(shot_f), [new_f]) = (shot.f_number, apertures.as_slice()) {
+    // "f/5.6 or f/8 instead of f/4" is about the first two.
+    if let Some(shot_f) = shot.f_number {
+        let others: Vec<f32> = apertures
+            .iter()
+            .copied()
+            .filter(|f| (f - shot_f).abs() > 0.05)
+            .collect();
+        let all = |wrong: fn(f32, f32) -> bool| {
+            !others.is_empty() && others.iter().all(|f| wrong(*f, shot_f))
+        };
         let wants_shallower = SHALLOWER.iter().any(|p| text.contains(p));
         let wants_deeper = DEEPER.iter().any(|p| text.contains(p));
-        if (wants_shallower && *new_f > shot_f + 0.05) || (wants_deeper && *new_f < shot_f - 0.05) {
+        if (wants_shallower && all(|new, was| new > was))
+            || (wants_deeper && all(|new, was| new < was))
+        {
             return false;
         }
     }
@@ -77,6 +191,19 @@ fn tip_fits(tip: &str, shot: &Exposure) -> bool {
     let narrower = ["narrower aperture", "smaller aperture", "stop down"];
     let says = |words: &[&str]| words.iter().any(|w| text.contains(w));
     !((says(&wider) && says(&DEEPER)) || (says(&narrower) && says(&SHALLOWER)))
+}
+
+/// Whether the lens has every aperture a tip names. A tip to take another
+/// lens is about that one.
+fn lens_can(tip: &str, widest: Option<f32>) -> bool {
+    let text = tip.to_lowercase();
+    let other_lens = text.contains("lens") || text.contains("prime");
+    other_lens
+        || widest.is_none_or(|widest| {
+            numbers_after(&text, "f/")
+                .iter()
+                .all(|f| *f > widest - 0.05)
+        })
 }
 
 /// Whether a tip asks for a blurred background or a wider aperture, which a

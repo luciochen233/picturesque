@@ -386,6 +386,74 @@ moves data for no new ability); free text rules or an expression language
 question at once (cheaper, but the small model's ratings then follow each
 other, and each question could not have its own photos).
 
+Amendment: instructions rewritten for every style
+-------------------------------------------------
+
+:Date: 2026-12-26
+
+With version 6 most photos of a library got one of two ratings, weaknesses
+were often only the name of a flaw ("subject_placement"), and many photos had
+no strength at all. Decisions for **prompt version 7**:
+
+- **Points are sentences about this photo**: the thing, where it is and what
+  it does to the picture. The names of flaws appear only under ``issues``.
+  The schema asks for at least one weakness and one strength.
+- **A hidden step before the rating.** ``better_than``, 0 to 100, places the
+  photo among 100 others; each style reads its own scale from it. It is not
+  stored.
+- **The shot data are no evidence.** A high ISO is no flaw unless grain is
+  visible.
+- **Backup-worthy names who and what first** (``who``, ``what``, not stored)
+  and rates by what would be lost with the photo. Its request has no camera
+  and no settings, and the custom rubric is neither in its instructions nor
+  in its rubric key.
+- **What the model cannot do is checked in code**, not asked for. Naming an
+  error in the instructions can cause it: a sentence saying that a small copy
+  always looks a little soft, and that this is no flaw, raised the photos
+  called out of focus from 7 of 15 to 12. So the app drops claims of slight
+  softness, apertures the lens does not have, a lower ISO for low light
+  and edits that are no edits.
+
+Measured with the built-in model on 36 photos: 25 of an indoor party, 5
+sceneries and 6 frames without a picture (black, blurred, a wall, a note, a
+receipt, a screenshot). The order to compare with is one person's, written
+down before the first run; the correlation is Spearman's.
+
+.. list-table:: Version 6 -> version 7
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * -
+     - Professional
+     - Amateur
+     - Beginner
+   * - Lowest, median, highest rating
+     - 1, 4, 8 -> 1, 3.4, 6.5
+     - 1, 4, 5 -> 1, 4.2, 5.8
+     - 1, 5, 6 -> 1, 6.5, 8.5
+   * - Standard deviation, the 30 real photos
+     - 1.7 -> 1.0
+     - 0.5 -> 1.1
+     - 0.5 -> 1.1
+   * - Correlation, all photos
+     - 0.61 -> 0.59
+     - 0.30 -> 0.54
+     - 0.53 -> 0.68
+   * - Correlation, the 30 real photos
+     - 0.43 -> 0.29
+     - -0.05 -> 0.20
+     - 0.20 -> 0.67
+
+Professional says more useful things than before but does not rate better: its
+ratings spread less. With 30 photos a correlation is only known to about 0.2,
+so only Beginner's gain on real photos is clear. Backup-worthy reached 0.84 on
+all photos and 0.71 on the real ones; plain photos of people got 8.6 on
+average, good-looking photos of nothing in particular 2.0. It uses 3 to 5
+rarely.
+
+These photos were also used to choose between wordings, so the numbers flatter
+version 7 a little. The Commons set of the earlier versions was not used.
+
 Consequences
 ------------
 

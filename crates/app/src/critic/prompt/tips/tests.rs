@@ -1,6 +1,6 @@
-use picturesque_core::metadata::Exposure;
+use picturesque_core::metadata::{CaptureMetadata, Exposure};
 
-use super::tip_fits;
+use super::{lens_can, tip_fits};
 
 fn shot(f: f32, mm: f32, iso: u32) -> Exposure {
     Exposure {
@@ -66,6 +66,23 @@ fn tips_that_contradict_the_shot_are_dropped() {
             true,
         ),
         (shot(1.8, 50.0, 3200), "Use f/1.8 and a tripod.", false),
+        // A higher ISO does not take noise away; a lower one does.
+        (
+            wide,
+            "Increase ISO to 800 for better low-light performance without noise.",
+            false,
+        ),
+        (wide, "Use a higher ISO to reduce noise.", false),
+        (
+            wide,
+            "Raise the ISO to 800, at the cost of some noise.",
+            true,
+        ),
+        (
+            shot(4.0, 24.0, 3200),
+            "Lower the ISO to 800 for less noise.",
+            true,
+        ),
     ];
     for (exposure, tip, kept) in cases {
         assert_eq!(tip_fits(tip, &exposure), kept, "{tip}");
@@ -106,7 +123,10 @@ fn a_blurred_background_is_not_advised_for_scenes_that_need_their_surroundings()
         }))
         .unwrap()
     };
-    let at_f56 = shot(5.6, 24.0, 100);
+    let at_f56 = CaptureMetadata {
+        exposure: shot(5.6, 24.0, 100),
+        ..Default::default()
+    };
     // (scene, camera tips kept, improvements kept)
     let cases = [
         ("landscape", 2, 1),
@@ -128,4 +148,161 @@ fn a_blurred_background_is_not_advised_for_scenes_that_need_their_surroundings()
     assert_eq!(c.scene, None);
     c.check_against(&at_f56);
     assert_eq!(c.camera_tips.len(), 4);
+}
+
+#[test]
+fn a_new_shot_is_not_an_edit() {
+    // (step, kept)
+    let cases = [
+        ("Crop the right edge to remove the lamp.", true),
+        ("Lower the highlights in the window.", true),
+        ("Apply noise reduction to the dark wall.", true),
+        ("Re-shoot with a faster shutter speed.", false),
+        ("Use a wider aperture to blur the background.", false),
+        ("Try f/8 for more depth.", false),
+        ("Use a tripod.", false),
+        // A crop only takes away.
+        ("Crop the right edge to include the hand.", false),
+    ];
+    for (step, kept) in cases {
+        let mut c: super::Critique = serde_json::from_value(serde_json::json!({
+            "summary": "A room.", "rating": 5, "fix_steps": [step] }))
+        .unwrap();
+        c.check_against(&CaptureMetadata::default());
+        assert_eq!(c.fix_steps.len(), usize::from(kept), "{step}");
+    }
+}
+
+#[test]
+fn tips_name_only_apertures_the_lens_has() {
+    // (tip, widest aperture of the lens, kept)
+    let cases = [
+        (
+            "Open up to f/2.8 for a softer background.",
+            Some(4.0),
+            false,
+        ),
+        ("Use f/1.8, or f/5.6 for a group.", Some(4.0), false),
+        ("Use f/4 for a softer background.", Some(4.0), true),
+        ("Stop down to f/8.", Some(4.0), true),
+        ("Open up to f/2.8.", Some(1.8), true),
+        // The name of the lens says nothing about it.
+        ("Open up to f/2.8.", None, true),
+        // About another lens.
+        ("Try a prime at f/1.8 for this light.", Some(4.0), true),
+        ("An f/2.8 lens would blur the crowd.", Some(4.0), true),
+        ("Step to the left.", Some(4.0), true),
+    ];
+    for (tip, widest, kept) in cases {
+        assert_eq!(lens_can(tip, widest), kept, "{tip}");
+    }
+}
+
+#[test]
+fn the_lens_is_read_from_the_photo() {
+    // (lens, camera tips left of "f/2.8" and "f/4")
+    let cases = [
+        ("NIKKOR Z 24-120mm f/4 S", 1),
+        ("18-55mm F3.5-5.6", 1),
+        ("NIKKOR Z 24-70mm f/2.8 S", 2),
+        ("EF50mm", 2),
+    ];
+    for (lens, left) in cases {
+        let mut c: super::Critique = serde_json::from_value(serde_json::json!({
+            "summary": "A room.", "rating": 5,
+            "camera_tips": ["Open up to f/2.8.", "Open up to f/4."] }))
+        .unwrap();
+        c.check_against(&CaptureMetadata {
+            lens: Some(lens.into()),
+            ..Default::default()
+        });
+        assert_eq!(c.camera_tips.len(), left, "{lens}");
+    }
+}
+
+#[test]
+fn a_lower_iso_does_not_help_in_low_light() {
+    let at_1250 = shot(4.0, 24.0, 1250);
+    // (tip, kept)
+    let cases = [
+        ("Set ISO to 800 for better low-light performance.", false),
+        ("Increase ISO to 800 for a brighter picture.", false),
+        ("ISO 800 allows a faster shutter speed.", false),
+        ("Increase ISO to 2500 to freeze her hands at 1/250 s.", true),
+        ("Raise the ISO to 3200 in this low light.", true),
+        ("Use ISO 400 for a cleaner picture.", true),
+        ("Use ISO 400 to keep the dark wall clean.", true),
+        ("Raise the ISO for a faster shutter speed.", true),
+        ("Use a flash in low light.", true),
+    ];
+    for (tip, kept) in cases {
+        assert_eq!(tip_fits(tip, &at_1250), kept, "{tip}");
+    }
+    // A photo that does not say its ISO contradicts nothing.
+    let unknown = Exposure::default();
+    assert!(tip_fits("Set ISO to 800 in low light.", &unknown));
+}
+
+#[test]
+fn a_larger_f_number_does_not_calm_the_background() {
+    let at_f4 = shot(4.0, 24.0, 1250);
+    // (tip, kept)
+    let cases = [
+        ("Use f/5.6 or f/8 to reduce background clutter.", false),
+        (
+            "Use f/5.6 instead of f/4 for less background clutter.",
+            false,
+        ),
+        (
+            "Use f/5.6 instead of f/4 to keep both faces sharp, with less background blur.",
+            true,
+        ),
+        (
+            "Use f/5.6 or f/8 for a deeper depth of field, not f/4.",
+            true,
+        ),
+        ("Open up to f/2.8 for more background blur than f/4.", true),
+        ("Step closer to reduce background clutter.", true),
+    ];
+    for (tip, kept) in cases {
+        assert_eq!(tip_fits(tip, &at_f4), kept, "{tip}");
+    }
+}
+
+#[test]
+fn slight_softness_is_not_believed() {
+    // (weaknesses, how many are left, whether missed focus stays)
+    let cases: [(&[&str], usize, bool); 5] = [
+        (
+            &[
+                "The man's face is slightly soft, indicating missed focus.",
+                "Cups clutter the table.",
+            ],
+            1,
+            false,
+        ),
+        (
+            &["His eyes are Slightly out of focus.", "The dog is blurred."],
+            1,
+            true,
+        ),
+        // Plainly said, it stays.
+        (&["The dog's face is blurred, the sofa is sharp."], 1, true),
+        (&["Soft light flattens the cake."], 1, true),
+        (&["Cups clutter the table."], 1, true),
+    ];
+    for (weaknesses, left, missed) in cases {
+        let mut c: super::Critique = serde_json::from_value(serde_json::json!({
+            "summary": "A room.", "rating": 5, "weaknesses": weaknesses,
+            "issues": ["missed_focus", "busy_background"] }))
+        .unwrap();
+        c.check_against(&CaptureMetadata::default());
+        assert_eq!(c.weaknesses.len(), left, "{weaknesses:?}");
+        assert_eq!(
+            c.issues.contains(&super::Issue::MissedFocus),
+            missed,
+            "{weaknesses:?}"
+        );
+        assert!(c.issues.contains(&super::Issue::BusyBackground));
+    }
 }

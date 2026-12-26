@@ -332,7 +332,7 @@ impl CritiqueService {
             .map_err(CritiqueError::Server)?;
         let mut critique = Critique::parse(style, &reply)
             .ok_or_else(|| CritiqueError::BadReply(reply.chars().take(200).collect::<String>()))?;
-        critique.check_against(&photo.metadata.exposure);
+        critique.check_against(&photo.metadata);
         let model = Self::model_name(settings);
         let rubric = rubric_key(style, rubric);
         self.catalog.store_analysis(

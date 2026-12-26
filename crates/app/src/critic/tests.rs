@@ -381,6 +381,7 @@ fn schema_lists_the_flaws_first_and_the_rating_last() {
             "issues",
             "strengths",
             "summary",
+            "better_than",
             "rating",
             "potential",
             "fixable",

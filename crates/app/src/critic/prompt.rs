@@ -1,18 +1,18 @@
 //! What the critic is asked and how its reply is read: the prompt, the
 //! reply's JSON schema and its parser.
 
-use picturesque_core::media::MediaFormat;
-use picturesque_core::metadata::CaptureMetadata;
-use picturesque_core::photo::Photo;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::settings::CriticPreset;
 
+mod backup;
 mod presets;
+mod request;
 mod tips;
 pub(super) use presets::system_prompt;
+pub(super) use request::user_prompt;
 
 /// What the model judges, unless the user wrote their own.
 pub const DEFAULT_RUBRIC: &str = "\
@@ -24,14 +24,18 @@ pub const DEFAULT_RUBRIC: &str = "\
 
 /// Bumped when the prompt changes enough to make earlier critiques
 /// incomparable; it is part of the stored rubric key.
-pub(crate) const PROMPT_VERSION: u32 = 6;
+pub(crate) const PROMPT_VERSION: u32 = 7;
 
 /// The key stored with a critique to recognize the prompt, preset and
 /// rubric it was written with. The Professional preset hashes what it did
-/// before presets existed, so earlier critiques stay current.
+/// before presets existed. Backup has criteria of its own, so a new rubric
+/// leaves its ratings current.
 pub(crate) fn rubric_key(preset: CriticPreset, rubric: &str) -> String {
     match preset {
         CriticPreset::Professional => fingerprint(&format!("v{PROMPT_VERSION}\n{rubric}")),
+        CriticPreset::Backup => {
+            fingerprint(&format!("v{PROMPT_VERSION}\npreset:{}", preset.as_str()))
+        }
         other => fingerprint(&format!(
             "v{PROMPT_VERSION}\npreset:{}\n{rubric}",
             other.as_str()
@@ -174,7 +178,7 @@ pub struct Critique {
     #[serde(default)]
     pub strengths: Vec<String>,
     pub summary: String,
-    /// 1–10.
+    /// 1–10; from 0 in the Backup style.
     pub rating: f32,
     /// The kinds of the weaknesses.
     #[serde(default, deserialize_with = "lenient_issues")]
@@ -208,6 +212,12 @@ const MAX_POINTS: usize = 5;
 /// Most issues, fix steps, improvements or tips kept.
 const MAX_ADVICE: usize = 4;
 
+/// "None." where the schema asks for a point and a blank frame has none.
+fn says_nothing(point: &str) -> bool {
+    let word = point.trim_end_matches('.').to_lowercase();
+    matches!(word.as_str(), "none" | "nothing" | "n/a")
+}
+
 impl Critique {
     /// The first JSON object in a model's reply, tidied; `None` when there
     /// is none or it lacks a rating or summary.
@@ -226,7 +236,7 @@ impl Critique {
             points
                 .into_iter()
                 .map(|p| p.trim().to_owned())
-                .filter(|p| !p.is_empty())
+                .filter(|p| !p.is_empty() && !says_nothing(p))
                 .take(max)
                 .collect()
         };
@@ -240,132 +250,62 @@ impl Critique {
             .potential
             .filter(|p| p.is_finite())
             .map(|p| p.clamp(style.lowest(), 10.0).max(c.rating));
+        if style == CriticPreset::Backup {
+            // A server's model may add what Backup does not judge.
+            c = Self {
+                issues: Vec::new(),
+                potential: None,
+                fixable: None,
+                scene: None,
+                fix_steps: Vec::new(),
+                improvements: Vec::new(),
+                camera_tips: Vec::new(),
+                ..c
+            };
+        }
         (!c.summary.is_empty()).then_some(c)
     }
 
     /// The schema lists the keys in the order the model writes them
     /// (llama.cpp's grammar follows it; `serde_json` keeps the order): the
     /// flaws first, the rating after them so it follows from what was
-    /// said, the advice last.
+    /// said, the advice last. `better_than` only helps the model to the
+    /// rating and is not kept.
     pub(super) fn schema(style: CriticPreset) -> Value {
-        let points =
-            |max: u32| json!({ "type": "array", "items": { "type": "string" }, "maxItems": max });
+        if style == CriticPreset::Backup {
+            return backup::schema();
+        }
+        let points = |min: u32| {
+            json!({ "type": "array", "items": { "type": "string" },
+                "minItems": min, "maxItems": 3 })
+        };
         json!({
             "type": "object",
             "properties": {
-                "weaknesses": points(3),
+                // At least one each: without it many replies have neither.
+                "weaknesses": points(1),
                 "issues": {
                     "type": "array",
                     "items": { "type": "string", "enum": ISSUES },
                     "maxItems": 4,
                 },
-                "strengths": points(3),
+                "strengths": points(1),
                 // A minimum length: without it the model sometimes answers with an
                 // empty object.
                 "summary": { "type": "string", "minLength": 20 },
-                "rating": { "type": "number", "minimum": style.lowest(), "maximum": 10 },
+                "better_than": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "rating": { "type": "number", "minimum": 1, "maximum": 10 },
                 "potential": { "type": "number", "minimum": 1, "maximum": 10 },
                 "fixable": { "type": "string", "enum": FIXABLE },
                 "scene": { "type": "string", "enum": SCENES },
-                "fix_steps": points(3),
-                "improvements": points(3),
-                "camera_tips": points(3),
+                "fix_steps": points(0),
+                "improvements": points(0),
+                "camera_tips": points(0),
             },
-            "required": ["weaknesses", "issues", "strengths", "summary", "rating",
+            "required": ["weaknesses", "issues", "strengths", "summary", "better_than", "rating",
                 "potential", "fixable", "scene", "fix_steps", "improvements", "camera_tips"],
         })
     }
-}
-
-/// What the model is told about this photo: the camera and lens, how it
-/// was shot and whether the original is a RAW file. Empty parts are left
-/// out.
-pub(super) fn user_prompt(style: CriticPreset, photo: &Photo) -> String {
-    let mut prompt = String::from(match style {
-        CriticPreset::Backup => "How much is this photo worth keeping?",
-        _ => "Critique this photo.",
-    });
-    if let Some(gear) = gear(&photo.metadata) {
-        prompt.push_str(&format!(" Gear: {gear}."));
-    }
-    if let Some(shot) = shot_data(&photo.metadata) {
-        prompt.push_str(&format!(" Shot data: {shot}."));
-    }
-    if photo.assets.raw().is_some() {
-        prompt.push_str(" The original is a RAW file.");
-    } else if photo
-        .assets
-        .image()
-        .is_some_and(|a| a.format == MediaFormat::Jpeg)
-    {
-        prompt.push_str(" The original is a JPEG; it has little room for recovery.");
-    }
-    prompt
-}
-
-/// Longest camera or lens name sent to the model.
-const MAX_GEAR_CHARS: usize = 64;
-
-/// EXIF text made safe to put in the prompt: control characters become
-/// spaces, whitespace collapses and the length is capped.
-fn tidy_gear(text: &str) -> String {
-    let cleaned: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let words: Vec<&str> = cleaned.split_whitespace().collect();
-    words
-        .join(" ")
-        .chars()
-        .take(MAX_GEAR_CHARS)
-        .collect::<String>()
-        .trim_end()
-        .to_owned()
-}
-
-/// "Sony ILCE-7M4 with FE 35mm F1.8", with what is known.
-fn gear(m: &CaptureMetadata) -> Option<String> {
-    let camera = m.camera.as_ref().map(|c| {
-        let model = &tidy_gear(&c.model);
-        let brand = tidy_gear(&c.brand());
-        // Many models repeat the make ("Canon EOS R5").
-        if model.to_lowercase().starts_with(&brand.to_lowercase()) {
-            model.to_owned()
-        } else {
-            format!("{brand} {model}")
-        }
-    });
-    let lens = m.lens.as_deref().map(tidy_gear).filter(|l| !l.is_empty());
-    match (camera.filter(|c| !c.trim().is_empty()), lens) {
-        (Some(c), Some(l)) => Some(format!("{c} with {l}")),
-        (Some(c), None) => Some(c),
-        (None, Some(l)) => Some(format!("lens {l}")),
-        (None, None) => None,
-    }
-}
-
-/// "ISO 800, 1/60 s, f/2.8, 35 mm", with what is known.
-fn shot_data(m: &CaptureMetadata) -> Option<String> {
-    let e = &m.exposure;
-    let mut parts = Vec::new();
-    if let Some(iso) = e.iso {
-        parts.push(format!("ISO {iso}"));
-    }
-    if let Some(t) = e.exposure_time {
-        let seconds = t.seconds();
-        if seconds > 0.0 && seconds < 0.5 {
-            parts.push(format!("1/{} s", (1.0 / seconds).round()));
-        } else if seconds > 0.0 {
-            parts.push(format!("{seconds} s"));
-        }
-    }
-    if let Some(f) = e.f_number {
-        parts.push(format!("f/{f}"));
-    }
-    if let Some(mm) = e.focal_length_mm {
-        parts.push(format!("{mm} mm"));
-    }
-    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// 64-bit FNV-1a, stable across builds, to recognize the rubric a critique

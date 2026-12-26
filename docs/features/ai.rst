@@ -288,10 +288,9 @@ suggests up to three **improvements** to the photo itself (framing, light,
 moment) and up to three **camera tips** for the next shot. The critic is
 told the photo's ISO, shutter speed, aperture and focal length when the
 file records them, and the camera body and lens from the EXIF (for
-example "Gear: Sony ILCE-7M4 with FE 35mm F1.8."). It connects the
-settings to the weaknesses, and each camera tip names the setting to
-change and a value to try for that lens and focal length, using only what
-the lens name tells it. Camera and lens go only to the local model, with no
+example "Gear: Sony ILCE-7M4 with FE 35mm F1.8."), and whether the lens was
+wide open, when its name says how far it opens. Each camera tip names the
+setting to change and a value to try. Camera and lens go only to the local model, with no
 GPS and no file names. It is also told whether the original is a RAW file or a JPEG, so
 the tips can fit. The model judges from a small preview, so the fixability
 and the potential are advice, not a promise. The fixability does not change
@@ -304,7 +303,8 @@ five idle minutes, returning its memory (about 5 GB on the CPU). It uses
 the GPU through Vulkan (Linux) or Metal (macOS) when there is one, unless
 **AI acceleration** is *CPU only*; on Windows it uses the CPU. On a Ryzen
 7 PRO 7840HS a critique takes about 16 s on its Radeon 780M; the time on
-the CPU has not been measured. On an M1 Max it takes 4 to 8 s. The first
+the CPU has not been measured. On an M1 Max it takes 9 to 15 s, and about 5 s
+in the *Backup-worthy* style. The first
 critique also loads the model (a few seconds) and reads the instructions,
 which are the same for every photo; the helper remembers them (about 200 MB
 of memory), so later critiques only read the photo. If the helper fails, only
@@ -359,39 +359,47 @@ that critique fails.
 How strict it is
 ~~~~~~~~~~~~~~~~
 
-With the Professional preset (default), the critic is told to judge like a
-juror of a selective competition: it
-lists the flaws first, then the strengths, and only then rates. Ordinary
-snapshots get 3 to 5; 8 or more is rare. On a sample of 50 Wikimedia
-Commons photos, 25 featured pictures and 25 ordinary ones, the mean rating
-was 7.6 for the featured pictures and 4.2 for the ordinary photos, and it
-tells them apart as well as the milder prompt it replaced (AUC 0.90). The
-measurements are in ``spikes/llama/results.md``. They were made with
-earlier prompt versions; prompts version 5 (camera and lens in the request,
-finer problem kinds) and 6 (below) have not been measured the same way.
+Asked for a rating outright, a small model gives nearly every photo the
+same one. So the critic writes the flaws first, then the strengths and the
+summary, then how many of 100 ordinary photos this one beats, and only then
+the rating, on its style's own scale. The number out of 100 is a step of the
+reply and is not kept. An ordinary photo gets 3.5 to 5 from *Professional*, 4
+to 5.5 from *Amateur* and 5 to 6.5 from *Beginner*; 8 or more is rare.
 
-Critiques written by an earlier prompt version are still counted until
-they are redone; the background critic redoes them last. Prompt version 4
-added the advice; critiques written before show without it, marked as
-outdated. Prompt version 5 adds the gear and the finer problem tags; every
-earlier critique becomes outdated (still shown and counted in Insights)
-and is redone by the background critic or on refresh.
+Each flaw and strength is a sentence about this photo: the thing, where it is
+and what it does to the picture. A subject away from the centre is not a flaw
+in itself. The shot data are no evidence either: ISO 6400 is no flaw unless
+grain is visible.
 
-Prompt version 6 teaches the model the basics its advice rests on (how
-the aperture, shutter speed and ISO change a photo, depth of field, the
-handheld shutter rule, composition) because the small model sometimes
-mixed them up, for example advising a *larger* f-number "for a shallower
-depth of field". It also says that a blurred background is not always
-better: it suits portraits, pets, wildlife, macro and products, while a
-landscape, a building or a street scene needs its surroundings sharp. The
-model names the kind of photo (``scene``) before it advises; for a
-landscape, architecture or street photo the app drops any tip that asks
-for a blurred background or a wider aperture. As a second guard, the app drops a camera tip or
-improvement that suggests the setting the photo was already shot with
-(for example "use f/4 at 12 mm" for an f/4, 12 mm shot) or whose wording
-contradicts itself (a wider aperture for more depth of field). Dropped
-tips are not shown or stored. Every earlier critique becomes outdated
-again and is redone as above.
+Small models get some things wrong whatever they are told, so the app checks
+each reply and drops, without showing or storing them:
+
+- flaws that call something *slightly* soft: the model sees a copy of 768
+  pixels, in which that cannot be told;
+- tips that suggest the setting the photo was already shot with, or an
+  aperture the lens does not have ("f/2.8" for a 24-120mm f/4);
+- tips that contradict themselves: a larger f-number for a shallower depth
+  of field or a calmer background, a lower ISO for low light, a higher ISO
+  without noise;
+- for a landscape, architecture or street photo, tips that ask for a blurred
+  background or a wider aperture. The model names the kind of photo
+  (``scene``) before it advises;
+- fix steps that are no edits, such as a new shot or a crop "to include"
+  something.
+
+What is left can still be wrong. Take it as a second opinion.
+
+The instructions have a version. When it changes, every earlier critique is
+marked as outdated; it is still shown, still counts in the score and in
+Insights, and is redone by the background critic, last, or when you ask
+again. The present version is 7, with new instructions for every style.
+Critiques from before version 4 have no advice, those from before version 5
+only the coarse problem kinds.
+
+How the versions compare, and on which photos, is in :doc:`ADR-0016
+</architecture/decisions/0016-local-vision-language-critic>`. The older
+measurements, on 50 Wikimedia Commons photos, are in
+``spikes/llama/results.md``; version 7 has not been measured on those.
 
 .. _features-ai-critique-presets:
 
@@ -417,9 +425,10 @@ The fourth asks another question:
 - **Backup-worthy**: how much the photo is worth storing for the long term,
   from **0** (deleting it would not matter) to **10** (definitely keep),
   however good it is as a photo. People, occasions, places and moments that
-  cannot be photographed again count; an accidental frame, a test shot or a
-  screenshot does not. A blurred photo of a grandparent can be worth more
-  than a flawless sunset. It gives reasons to keep the photo and reasons it
+  cannot be photographed again count; an accidental frame, a receipt or a
+  screenshot does not, nor does scenery that anyone could photograph again. A
+  blurred photo of a grandparent can be worth more than a flawless sunset.
+  The camera and the settings do not matter, so the model is not told them. It gives reasons to keep the photo and reasons it
   could go, and no editing or camera advice. The model sees one photo at a
   time, so it cannot know that you have ten more like it: let the style run
   for the best photo of each series only.
