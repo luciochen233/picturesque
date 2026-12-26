@@ -38,6 +38,7 @@ fn every_listed_command_is_dispatched_once() {
     let groups = [
         general::COMMANDS,
         library::COMMANDS,
+        projects::COMMANDS,
         import::COMMANDS,
         output::COMMANDS,
         ai::COMMANDS,

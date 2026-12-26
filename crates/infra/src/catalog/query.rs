@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use picturesque_app::analysis::technical::TechnicalAnalyzer;
 use picturesque_app::library::{
-    CameraFacet, CameraKey, Counted, FlagCount, PhotoFacets, PhotoPage, PhotoQuery, PhotoSort,
-    PhotoSummary, PlaceFacet,
+    CameraFacet, CameraKey, Counted, FlagCount, PhotoFacets, PhotoPage, PhotoQuery, PhotoSummary,
+    PlaceFacet,
 };
 use picturesque_app::ports::catalog::CatalogError;
 use picturesque_core::decision::{Decision, Flag, Rating};
@@ -16,6 +16,8 @@ use picturesque_core::series::Subject;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
+use super::days::{day_counts, day_filter};
+use super::order::{Cursor, LEAF_KEY_SQL, Order};
 use super::{SqliteCatalog, storage};
 
 /// A camera's make and model as stored (either may be missing).
@@ -115,14 +117,8 @@ fn photo_filters(
         clauses.push(realias(&realias(clause, "p", p), "d", d));
         values.extend(vals);
     };
-    if let Some(from) = &query.from {
-        add("p.captured_local >= ?", vec![Value::Text(from.clone())]);
-    }
-    if let Some(to) = &query.to {
-        add(
-            "p.captured_local < date(?, '+1 day')",
-            vec![Value::Text(to.clone())],
-        );
+    if let Some((clause, vals)) = day_filter(query.from.as_deref(), query.to.as_deref()) {
+        add(&clause, vals);
     }
     if let Some(cc) = &query.country_code {
         add("p.place_country_code = ?", vec![Value::Text(cc.clone())]);
@@ -219,6 +215,13 @@ fn photo_filters(
             vec![Value::Integer(person)],
         );
     }
+    if let Some(project) = query.project {
+        add(
+            "EXISTS (SELECT 1 FROM project_photo pp WHERE pp.photo_id = p.id
+               AND pp.project_id = ? AND pp.kind <> 'removed')",
+            vec![Value::Integer(project)],
+        );
+    }
     if query.best_only == Some(true) {
         add(
             "NOT EXISTS (SELECT 1 FROM series_member bo WHERE bo.photo_id = p.id AND bo.best IS NULL)",
@@ -279,178 +282,25 @@ pub(super) const AUTO_PICKED_SQL: &str = "(coalesce(d.flag, 'unflagged') = 'unfl
 
 /// SQL for a photo's combined quality score (`photo_score`); NULL until
 /// computed.
-const QUALITY_SQL: &str = "(SELECT ps.score FROM photo_score ps WHERE ps.photo_id = p.id)";
+pub(super) const QUALITY_SQL: &str =
+    "(SELECT ps.score FROM photo_score ps WHERE ps.photo_id = p.id)";
 
-/// A position in a result list: the last row of the previous page.
-#[derive(Debug, PartialEq)]
-enum Cursor {
-    /// Series order: the time group's start (`None` when undated) and the
-    /// photo's position key (`LEAF_KEY_SQL`).
-    Series {
-        start: Option<String>,
-        key: String,
-    },
-    Imported {
-        id: i64,
-    },
-    /// `score` is `None` for photos not analyzed.
-    Scored {
-        score: Option<f64>,
-        id: i64,
-    },
-}
-
-impl Cursor {
-    fn encode(&self) -> String {
-        match self {
-            Self::Series { start, key } => {
-                format!("g|{}|{key}", start.as_deref().unwrap_or_default())
-            }
-            Self::Imported { id } => format!("i|{id}"),
-            Self::Scored { score, id } => match score {
-                Some(score) => format!("s|{score}|{id}"),
-                None => format!("s||{id}"),
-            },
-        }
-    }
-
-    fn decode(s: &str) -> Option<Self> {
-        let mut parts = s.splitn(3, '|');
-        match (parts.next()?, parts.next()?, parts.next()) {
-            ("g", start, Some(key)) => Some(Self::Series {
-                start: (!start.is_empty()).then(|| start.to_owned()),
-                key: key.to_owned(),
-            }),
-            ("i", id, None) => Some(Self::Imported {
-                id: id.parse().ok()?,
-            }),
-            ("s", score, Some(id)) => Some(Self::Scored {
-                score: if score.is_empty() {
-                    None
-                } else {
-                    Some(score.parse().ok().filter(|s: &f64| s.is_finite())?)
-                },
-                id: id.parse().ok()?,
-            }),
-            _ => None,
-        }
-    }
-
-    /// SQL that keeps rows after this cursor in `sort` order.
-    fn after(&self, sort: PhotoSort) -> Result<(String, Vec<Value>), CatalogError> {
-        let cmp = match sort {
-            PhotoSort::CapturedAsc => ">",
-            _ => "<",
-        };
-        Ok(match (self, sort) {
-            (Self::Imported { id }, PhotoSort::ImportedDesc) => {
-                ("p.id < ?".into(), vec![Value::Integer(*id)])
-            }
-            (
-                Self::Scored {
-                    score: Some(score),
-                    id,
-                },
-                PhotoSort::QualityDesc,
-            ) => {
-                let s = QUALITY_SQL;
-                (
-                    format!("({s} IS NULL OR {s} < ? OR ({s} = ? AND p.id < ?))"),
-                    vec![
-                        Value::Real(*score),
-                        Value::Real(*score),
-                        Value::Integer(*id),
-                    ],
-                )
-            }
-            (Self::Scored { score: None, id }, PhotoSort::QualityDesc) => (
-                format!("({QUALITY_SQL} IS NULL AND p.id < ?)"),
-                vec![Value::Integer(*id)],
-            ),
-            (Self::Series { start, key }, PhotoSort::CapturedDesc | PhotoSort::CapturedAsc) => {
-                let g = GROUP_START_SQL;
-                match start {
-                    Some(start) => (
-                        format!("({g} IS NULL OR {g} {cmp} ? OR ({g} = ? AND {LEAF_KEY_SQL} > ?))"),
-                        vec![
-                            Value::Text(start.clone()),
-                            Value::Text(start.clone()),
-                            Value::Text(key.clone()),
-                        ],
-                    ),
-                    // Undated photos: by series (or id) in the direction
-                    // of the sort.
-                    None => {
-                        let run: i64 = key
-                            .split('|')
-                            .next()
-                            .and_then(|run| run.parse().ok())
-                            .ok_or_else(|| CatalogError::Storage("invalid cursor".into()))?;
-                        (
-                            format!(
-                                "({g} IS NULL AND ({RUN_SQL} {cmp} ? \
-                                  OR ({RUN_SQL} = ? AND {LEAF_KEY_SQL} > ?)))"
-                            ),
-                            vec![
-                                Value::Integer(run),
-                                Value::Integer(run),
-                                Value::Text(key.clone()),
-                            ],
-                        )
-                    }
-                }
-            }
-            _ => {
-                return Err(CatalogError::Storage(
-                    "cursor does not match the sort order".into(),
-                ));
-            }
-        })
-    }
-}
-
-fn order_by(sort: PhotoSort) -> String {
-    match sort {
-        // Time groups in time order; inside a group, series order.
-        PhotoSort::CapturedDesc => {
-            format!(
-                "{GROUP_START_SQL} IS NULL, {GROUP_START_SQL} DESC, \
-                 CASE WHEN {GROUP_START_SQL} IS NULL THEN -{RUN_SQL} ELSE 0 END, {LEAF_KEY_SQL} ASC"
-            )
-        }
-        PhotoSort::CapturedAsc => {
-            format!(
-                "{GROUP_START_SQL} IS NULL, {GROUP_START_SQL} ASC, \
-                 CASE WHEN {GROUP_START_SQL} IS NULL THEN {RUN_SQL} ELSE 0 END, {LEAF_KEY_SQL} ASC"
-            )
-        }
-        PhotoSort::ImportedDesc => "p.id DESC".into(),
-        PhotoSort::QualityDesc => "quality IS NULL, quality DESC, p.id DESC".into(),
-    }
-}
-
-/// Where a photo's time group starts (the photo's own time without a series);
-/// the timeline's day sections are counted by it too.
+/// Where a photo's time group starts (the photo's own time without a series).
 pub(super) const GROUP_START_SQL: &str = "coalesce(sm.group_start, p.captured_local)";
+
+/// The day a photo is shown under (`photo_day`); before that is worked out,
+/// the date its time group starts. Needs the joins of `PAGE_FROM`.
+pub(super) const DAY_SQL: &str =
+    "coalesce(pd.day, substr(coalesce(sm.group_start, p.captured_local), 1, 10))";
 
 /// The photos that stay together in the timeline: a series, or a photo
 /// without one (a series' id is the id of one of its photos).
 pub(super) const RUN_SQL: &str = "coalesce(sm.series_id, p.id)";
 
-/// Position of a photo inside its time group, as text that sorts like the
-/// hierarchy: subject (people, animals, other), pose, view, camera
-/// settings, then capture time (undated photos last). Photos without a
-/// series form a group of their own. The space after the capture time
-/// sorts before the `.` of a fraction, so a whole second comes first.
-const LEAF_KEY_SQL: &str = "printf('%020d|%d|%05d|%05d|%s|%s %020d',
-    coalesce(sm.series_id, p.id),
-    CASE sm.subject WHEN 'person' THEN 0 WHEN 'animal' THEN 1 ELSE 2 END,
-    coalesce(sm.pose, 0), coalesce(sm.view, 1), coalesce(sm.settings_tag, ''),
-    coalesce(p.captured_local, '~'), p.id)";
-
-/// `FROM` plus the series membership, for ordering by series.
+/// `FROM` plus the series membership and the day, for ordering by series.
 pub(super) const PAGE_FROM: &str = "FROM photo p LEFT JOIN decision d ON d.photo_id = p.id
-    LEFT JOIN series_member sm ON sm.photo_id = p.id";
+    LEFT JOIN series_member sm ON sm.photo_id = p.id
+    LEFT JOIN photo_day pd ON pd.photo_id = p.id";
 
 pub(super) const FROM: &str = "FROM photo p LEFT JOIN decision d ON d.photo_id = p.id";
 
@@ -463,7 +313,7 @@ pub(super) fn where_sql(clauses: &[String]) -> String {
 }
 
 fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, CatalogError> {
-    let sort = query.sort.unwrap_or_default();
+    let order = Order::of(query);
     let (mut clauses, mut values) = filters(conn, query)?;
 
     let total: i64 = conn
@@ -477,7 +327,7 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
     if let Some(cursor) = &query.cursor {
         let cursor =
             Cursor::decode(cursor).ok_or_else(|| CatalogError::Storage("invalid cursor".into()))?;
-        let (clause, vals) = cursor.after(sort)?;
+        let (clause, vals) = cursor.after(order)?;
         clauses.push(clause);
         values.extend(vals);
     }
@@ -489,8 +339,9 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
     let page = format!(
         "SELECT p.id, {QUALITY_SQL} AS quality {PAGE_FROM} {} ORDER BY {} LIMIT ?",
         where_sql(&clauses),
-        order_by(sort)
+        order.sql()
     );
+    // The `+` keeps SQLite from going through every reject for each photo.
     let sql = format!(
         "SELECT p.id, p.captured_local, p.camera_make, p.camera_model, p.lens, p.place_city, p.place_country,
                 coalesce(d.flag, 'unflagged'), coalesce(d.rating, 0), p.width, p.height, p.orientation,
@@ -506,24 +357,24 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
                 EXISTS (SELECT 1 FROM asset a WHERE a.photo_id = p.id AND a.role = 'image'),
                 sm.leaf_id, (SELECT count(*) FROM series_member z WHERE z.leaf_id = sm.leaf_id),
                 sm.subject, sm.pose, sm.view, sm.settings_tag,
-                {GROUP_START_SQL}, {LEAF_KEY_SQL},
+                {GROUP_START_SQL}, {LEAF_KEY_SQL}, {DAY_SQL},
                 CASE WHEN coalesce(d.flag, 'unflagged') = 'unflagged'
                      AND NOT EXISTS (SELECT 1 FROM series_member b
                                      JOIN decision bd ON bd.photo_id = b.photo_id
                                      WHERE b.leaf_id = sm.leaf_id AND b.best IS NOT NULL
-                                       AND bd.flag = 'reject')
+                                       AND +bd.flag = 'reject')
                      THEN pss.reject_reason END
          FROM ({page}) pg JOIN photo p ON p.id = pg.id
                 LEFT JOIN decision d ON d.photo_id = p.id
                 LEFT JOIN series_member sm ON sm.photo_id = p.id
+                LEFT JOIN photo_day pd ON pd.photo_id = p.id
                 LEFT JOIN photo_score pss ON pss.photo_id = p.id
          ORDER BY {}",
-        order_by(sort)
+        order.sql()
     );
     let mut stmt = conn.prepare_cached(&sql).map_err(storage)?;
     let mut photos = stmt
         .query_map(params_from_iter(values.iter()), |row| {
-            let local: Option<String> = row.get(1)?;
             let make: Option<String> = row.get(2)?;
             let model: Option<String> = row.get(3)?;
             let flag: String = row.get(7)?;
@@ -538,8 +389,8 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
             let quality: Option<f64> = row.get(17)?;
             let summary = PhotoSummary {
                 id: row.get(0)?,
-                day: local.as_ref().map(|l| l[..10.min(l.len())].to_owned()),
-                captured_at: local,
+                captured_at: row.get(1)?,
+                day: row.get(31)?,
                 camera: (make.is_some() || model.is_some()).then(|| {
                     Camera::new(make.unwrap_or_default(), model.unwrap_or_default()).display_name()
                 }),
@@ -571,7 +422,7 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
                 faces: row.get(20)?,
                 keeper: row.get(21)?,
                 suggested_reject: row
-                    .get::<_, Option<String>>(31)?
+                    .get::<_, Option<String>>(32)?
                     .and_then(|r| RejectReason::parse(&r))
                     .map(Into::into),
             };
@@ -586,13 +437,22 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
         photos.truncate(limit as usize);
         let (last, last_quality, (start, key)) = photos.last().cloned().expect("non-empty page");
         Some(
-            match sort {
-                PhotoSort::ImportedDesc => Cursor::Imported { id: last.id },
-                PhotoSort::QualityDesc => Cursor::Scored {
+            match order {
+                Order::Imported => Cursor::Imported { id: last.id },
+                Order::Quality => Cursor::Scored {
                     score: last_quality,
                     id: last.id,
                 },
-                PhotoSort::CapturedDesc | PhotoSort::CapturedAsc => Cursor::Series { start, key },
+                Order::Series(_) => Cursor::Series {
+                    day: last.day,
+                    start,
+                    key,
+                },
+                Order::Flat(_) => Cursor::Flat {
+                    day: last.day,
+                    captured: last.captured_at,
+                    id: last.id,
+                },
             }
             .encode(),
         )
@@ -650,35 +510,7 @@ fn facets(conn: &Connection, filter: Option<&PhotoQuery>) -> Result<PhotoFacets,
         Some(f) => filters(conn, f)?,
         None => Default::default(),
     };
-    let (total, first, last): (i64, Option<String>, Option<String>) = conn
-        .query_row(
-            &format!(
-                "SELECT count(*), substr(min(p.captured_local), 1, 10), substr(max(p.captured_local), 1, 10)
-                 {FROM} {}",
-                where_sql(&clauses)
-            ),
-            params_from_iter(values.iter()),
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .map_err(storage)?;
-    let mut day_clauses = clauses.clone();
-    day_clauses.push(format!("{GROUP_START_SQL} IS NOT NULL"));
-    let mut stmt = conn
-        .prepare(&format!(
-            "SELECT substr({GROUP_START_SQL}, 1, 10) AS day, count(*) AS n {PAGE_FROM} {} GROUP BY day ORDER BY day DESC",
-            where_sql(&day_clauses)
-        ))
-        .map_err(storage)?;
-    let days = stmt
-        .query_map(params_from_iter(values.iter()), |r| {
-            Ok(Counted {
-                value: r.get::<_, String>("day")?,
-                count: r.get::<_, i64>("n")? as usize,
-            })
-        })
-        .map_err(storage)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(storage)?;
+    let (days, undated) = day_counts(conn, &clauses, &values)?;
     let cameras = counted(
         conn,
         "SELECT coalesce(camera_make, '') AS make, coalesce(camera_model, '') AS model, count(*) AS n FROM photo
@@ -757,9 +589,9 @@ fn facets(conn: &Connection, filter: Option<&PhotoQuery>) -> Result<PhotoFacets,
         )
         .map_err(storage)?;
     Ok(PhotoFacets {
-        total: total as usize,
-        first_day: first,
-        last_day: last,
+        total: days.iter().map(|d| d.count).sum::<usize>() + undated,
+        first_day: days.last().map(|d| d.value.clone()),
+        last_day: days.first().map(|d| d.value.clone()),
         days,
         cameras,
         lenses,
@@ -917,29 +749,5 @@ mod tests {
             "p.id = d2.photo_id"
         );
         assert_eq!(realias("(p.x) AND tmp.y", "p", "q"), "(q.x) AND tmp.y");
-    }
-
-    #[test]
-    fn cursors_round_trip() {
-        for c in [
-            Cursor::Series {
-                start: Some("2026-10-12T14:30:05.25".into()),
-                key: "00000000000000000007|0|00001|00001|45mm f/4 1/250|2026-10-12T14:30:05.25 00000000000000000007".into(),
-            },
-            Cursor::Series {
-                start: None,
-                key: "00000000000000000003|2|00000|00001||~ 00000000000000000003".into(),
-            },
-            Cursor::Imported { id: 9 },
-            Cursor::Scored {
-                score: Some(0.123_456_789_012_345_67),
-                id: 4,
-            },
-            Cursor::Scored { score: None, id: 5 },
-        ] {
-            assert_eq!(Cursor::decode(&c.encode()), Some(c));
-        }
-        assert_eq!(Cursor::decode("x|1"), None);
-        assert_eq!(Cursor::decode("s|NaN|1"), None);
     }
 }

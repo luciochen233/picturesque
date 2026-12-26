@@ -108,6 +108,7 @@ fn closed_eye_fixtures_are_detected() {
     }
     let api = Api::new(AppContext {
         people_store: catalog.clone(),
+        project_store: catalog.clone(),
         pipeline_store: catalog.clone(),
         watcher: Arc::new(picturesque_app::ports::watcher::NoWatcher),
         critic: Arc::new(picturesque_infra::critic::CriticAdapter::new()),

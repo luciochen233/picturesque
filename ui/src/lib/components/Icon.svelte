@@ -6,6 +6,8 @@
   import arrowUpTray from "heroicons/20/solid/arrow-up-tray.svg?raw";
   import arrowUturnLeft from "heroicons/20/solid/arrow-uturn-left.svg?raw";
   import arrowUturnRight from "heroicons/20/solid/arrow-uturn-right.svg?raw";
+  import bookmark from "heroicons/20/solid/bookmark.svg?raw";
+  import calendarDays from "heroicons/20/solid/calendar-days.svg?raw";
   import chartBar from "heroicons/20/solid/chart-bar.svg?raw";
   import check from "heroicons/20/solid/check.svg?raw";
   import checkCircle from "heroicons/20/solid/check-circle.svg?raw";
@@ -18,6 +20,7 @@
   import exclamationTriangle from "heroicons/20/solid/exclamation-triangle.svg?raw";
   import folder from "heroicons/20/solid/folder.svg?raw";
   import folderOpen from "heroicons/20/solid/folder-open.svg?raw";
+  import folderPlus from "heroicons/20/solid/folder-plus.svg?raw";
   import funnel from "heroicons/20/solid/funnel.svg?raw";
   import home from "heroicons/20/solid/home.svg?raw";
   import informationCircle from "heroicons/20/solid/information-circle.svg?raw";
@@ -29,7 +32,9 @@
   import pencil from "heroicons/20/solid/pencil.svg?raw";
   import photo from "heroicons/20/solid/photo.svg?raw";
   import play from "heroicons/20/solid/play.svg?raw";
+  import plus from "heroicons/20/solid/plus.svg?raw";
   import questionMarkCircle from "heroicons/20/solid/question-mark-circle.svg?raw";
+  import queueList from "heroicons/20/solid/queue-list.svg?raw";
   import rectangleStack from "heroicons/20/solid/rectangle-stack.svg?raw";
   import scissors from "heroicons/20/solid/scissors.svg?raw";
   import sparkles from "heroicons/20/solid/sparkles.svg?raw";
@@ -46,6 +51,8 @@
     "arrow-up-tray": arrowUpTray,
     "arrow-uturn-left": arrowUturnLeft,
     "arrow-uturn-right": arrowUturnRight,
+    bookmark: bookmark,
+    "calendar-days": calendarDays,
     "chart-bar": chartBar,
     link: link,
     "light-bulb": lightBulb,
@@ -60,6 +67,7 @@
     "exclamation-triangle": exclamationTriangle,
     folder: folder,
     "folder-open": folderOpen,
+    "folder-plus": folderPlus,
     funnel: funnel,
     home: home,
     "information-circle": informationCircle,
@@ -69,7 +77,9 @@
     pencil: pencil,
     photo: photo,
     play: play,
+    plus: plus,
     "question-mark-circle": questionMarkCircle,
+    "queue-list": queueList,
     "rectangle-stack": rectangleStack,
     scissors: scissors,
     sparkles: sparkles,

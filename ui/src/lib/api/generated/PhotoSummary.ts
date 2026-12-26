@@ -11,7 +11,9 @@ export type PhotoSummary = { id: number,
  */
 captured_at: string | null, 
 /**
- * Capture day, `YYYY-MM-DD`; for grouping.
+ * The day the photo belongs to, `YYYY-MM-DD`; for grouping. It is the
+ * date its series starts on, or the day before when the shooting went
+ * on after midnight.
  */
 day: string | null, camera: string | null, lens: string | null, city: string | null, country: string | null, flag: "unflagged" | "pick" | "reject", rating: number, 
 /**

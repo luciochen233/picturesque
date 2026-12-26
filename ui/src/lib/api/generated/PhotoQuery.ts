@@ -7,11 +7,11 @@ import type { PhotoSort } from "./PhotoSort";
  */
 export type PhotoQuery = { 
 /**
- * First capture day included, `YYYY-MM-DD`.
+ * First day included, `YYYY-MM-DD` (`PhotoSummary::day`).
  */
 from?: string, 
 /**
- * Last capture day included, `YYYY-MM-DD`.
+ * Last day included, `YYYY-MM-DD`.
  */
 to?: string, 
 /**
@@ -78,4 +78,14 @@ photo_ids?: number[],
  * `true`: auto-picked photos (suggested keepers without a flag of
  * their own). Together with `flags`, photos matching either.
  */
-auto_picked?: boolean, };
+auto_picked?: boolean, 
+/**
+ * `true`: every photo at its own capture time within its day, instead
+ * of together with its series. For the sorts by capture time; no
+ * effect on the others.
+ */
+flat?: boolean, 
+/**
+ * Only photos of this project (`projects`).
+ */
+project?: number, };

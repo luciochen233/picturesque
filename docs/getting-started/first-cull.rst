@@ -18,12 +18,15 @@ with the arrow keys; **Space** opens a photo full screen in the loupe and
 closes it again. There, **Z** zooms to 100% to check focus
 (:doc:`/features/library`).
 
-Photos that belong together sit on a card of their own as a **series**; the
-gold border and **★ Best** mark the best photo of each
-(:doc:`/features/series`). When a series is not right, right-click it to
-merge or split it (:ref:`features-library-regroup`).
-**Stack series** shows only the best of each, to see the shoot at a
-glance.
+The switch at the top changes how the library is shown. **Photos** is one
+even grid. **Series** puts photos that belong together in a section of their
+own; the gold border and **★ Best** mark the best photo of each
+(:doc:`/features/series`). When a series is not right, **Merge** joins two,
+and **Split** cuts one right before the selected photo
+(:ref:`features-library-regroup`). **Calendar** goes to any day
+(:doc:`/features/calendar`), and **Projects** collects a shoot or a trip
+(:doc:`/features/projects`). **Stack series** shows only the best of each
+series, to see the shoot at a glance.
 
 .. figure:: /images/screenshots/library.webp
    :alt: The library: a day in the Dolomites, bursts of a misty forest and two mountain lakes framed as series, the best frame of each picked and starred, the weakest frames rejected and dimmed, and the filters on the left.

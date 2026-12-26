@@ -119,6 +119,22 @@ describe("Stacks", () => {
     expect(list.ensureLoaded).toHaveBeenCalledWith(2);
   });
 
+  it("loads no more than the photo's day without series", async () => {
+    const { stacks, list, whole } = setup();
+    const day = (day: string, start: number, count: number) => ({
+      day,
+      start,
+      count,
+    });
+    const sections = [day("2026-10-12", 0, 40), day("2026-10-11", 40, 5)];
+    Object.assign(list, { total: 900, sections });
+    const single = { ...whole[3]!, id: 77, day: "2026-10-11" };
+    await stacks.place(single);
+    expect(list.ensureLoaded).toHaveBeenCalledWith(44);
+    await stacks.place({ ...single, day: null });
+    expect(list.ensureLoaded).toHaveBeenLastCalledWith(899);
+  });
+
   it("gives up on a photo the filters hide with its stack", async () => {
     const { stacks } = setup();
     const hidden = { id: 7, series_id: 5, leaf_id: 5 } as PhotoSummary;

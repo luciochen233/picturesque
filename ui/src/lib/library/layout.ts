@@ -24,6 +24,8 @@ export interface Section {
 /** A series drawn as one card around its header and all of its rows. */
 export interface Card {
   run: GroupRun;
+  /** The series on the card right above, with nothing between the two. */
+  above: GroupRun | null;
   top: number;
   height: number;
 }
@@ -138,9 +140,14 @@ export function computeLayout(
     }
   }
 
-  function card(section: Section, run: GroupRun, g: Grouping) {
+  function card(
+    section: Section,
+    run: GroupRun,
+    above: GroupRun | null,
+    g: Grouping,
+  ) {
     const { start } = run;
-    const box: Card = { run, top, height: 0 };
+    const box: Card = { run, above, top, height: 0 };
     const height = g.headerHeight;
     rows.push({ kind: "group", card: box, top, height, start, end: start });
     top += height;
@@ -160,6 +167,7 @@ export function computeLayout(
     // Photos not in a card are laid out together once a card (or the end
     // of the day) follows.
     let loose = start;
+    let above: GroupRun | null = null;
     for (const runs = grouping?.runs ?? []; next < runs.length; next++) {
       const run = runs[next]!;
       if (run.start >= end) break;
@@ -167,9 +175,11 @@ export function computeLayout(
       if (loose < run.start) {
         tiles(section, loose, run.start, null);
         top += grouping.gap - m.gap;
+        above = null;
       }
-      card(section, run, grouping);
+      card(section, run, above, grouping);
       loose = run.start + run.group.count;
+      above = run;
     }
     tiles(section, loose, end, null);
   }

@@ -578,6 +578,8 @@ export const en = {
   "library.compareTitle":
     "Compare the selected photos, or the selected photo's series (C)",
   "library.compare": "Compare",
+  "library.addToProject": "Add to project…",
+  "library.addToProjectTitle": "Put the selected photos into a project",
   "library.reanalyze": "Re-analyze",
   "library.reanalyzeTitle":
     "Analyze the selected photos again (quality, series, faces and AI scores)",
@@ -627,6 +629,144 @@ export const en = {
   "timeline.imported": "Recently imported",
   "timeline.quality": "Best quality first",
   "timeline.noDate": "No date",
+  // The four views (agent C).
+  "views.label": "Library view",
+  "views.photos": "Photos",
+  "views.photosTitle": "Every photo in one grid (Ctrl+1)",
+  "views.series": "Series",
+  "views.seriesTitle": "Every series on a card of its own (Ctrl+2)",
+  "views.calendar": "Calendar",
+  "views.calendarTitle": "Go to a day (Ctrl+3)",
+  "views.projects": "Projects",
+  "views.projectsTitle": "Photos grouped into projects (Ctrl+4)",
+  "views.empty": "There are no photos here.",
+
+  // The calendar (agent D).
+  "calendar.label": "Calendar",
+  "calendar.previousMonth": "Previous month",
+  "calendar.nextMonth": "Next month",
+  "calendar.monthSummary": {
+    one: "{photos} on {count} day",
+    other: "{photos} on {count} days",
+  },
+  "calendar.monthEmpty": "No photos this month",
+  "calendar.jumpEarlierTitle": "The last month before this one with photos",
+  "calendar.jumpLaterTitle": "The next month with photos",
+  "calendar.latest": "Latest",
+  "calendar.latestTitle": "The newest day with photos",
+  "calendar.date": "Go to date",
+  "calendar.go": "Go",
+  "calendar.year": "Year",
+  "calendar.yearOption": "{year} ({photos})",
+  "calendar.months": "Months of {year}",
+  "calendar.monthTitle": "{month}: {photos}",
+  "calendar.count": "{count}",
+  "calendar.day": "{day}, {photos}",
+  "calendar.dayEmpty": "{day}, no photos",
+  "calendar.noneOn": "No photos on {day}.",
+  "calendar.noneMatchingOn": "No photos on {day} match the filters.",
+  "calendar.nearest": "Nearest days with photos:",
+  "calendar.nightNote":
+    "A night that runs past midnight is shown under the day it began.",
+  "calendar.empty": "No photos with a date yet",
+  "calendar.emptyHint":
+    "The calendar shows photos on the day they were taken, as their camera recorded it.",
+  "calendar.noMatch": "No photos with a date match the filters",
+  "calendar.noMatchHint": "Change or clear the filters to see more days.",
+  "calendar.failed": "The calendar could not be loaded: {error}",
+  "calendar.retry": "Try again",
+  "calendar.backTitle": "Back to the calendar",
+  "calendar.previousDay": "Previous day with photos",
+  "calendar.nextDay": "Next day with photos",
+  "calendar.otherDayTitle": "{what}: {day}, {photos}",
+  "calendar.series": { one: "{count} series", other: "{count} series" },
+  "calendar.sections": "Series in sections",
+  "calendar.sectionsTitle":
+    "Show each series in a section of its own, or all photos in one grid",
+
+  // Projects (agent D).
+  "projects.label": "Projects",
+  "projects.titleParts": "{place}, {days}",
+  "projects.untitled": "Untitled project",
+  "projects.mine": "Your projects",
+  "projects.suggested": "Suggested",
+  "projects.suggestedHint":
+    "Found from when and where your photos were taken. Keep the ones you want.",
+  "projects.mineEmpty":
+    "None yet. Keep a suggestion, or select photos or a series and choose “Add to project…”.",
+  "projects.keep": "Keep",
+  "projects.keepLabel": "Keep {title}",
+  "projects.keepTitle": "Make this project yours",
+  "projects.dismiss": "Dismiss",
+  "projects.dismissLabel": "Dismiss {title}",
+  "projects.dismissTitle":
+    "Remove this suggestion for good. Its photos stay in your library.",
+  "projects.actions": "Project actions",
+  "projects.renameLabel": "Rename {title}",
+  "projects.renameTitle": "Rename this project",
+  "projects.name": "Name of the project",
+  "projects.delete": "Delete",
+  "projects.deleteLabel": "Delete {title}",
+  "projects.deleteTitle":
+    "Delete this project. Its photos stay in your library.",
+  "projects.empty": "No projects yet",
+  "projects.emptyIntro":
+    "A project gathers photos that belong together: a shoot, an event, a trip. A photo can be in several.",
+  "projects.emptyAdd":
+    "<strong>Make one yourself.</strong> Select photos or a series and choose <strong>Add to project…</strong>",
+  "projects.emptySuggest":
+    "<strong>Let them be suggested.</strong> Photos that carry their time and place are grouped as they come in, when they clearly belong together.",
+  "projects.noMatch": "No project has photos matching the filters",
+  "projects.hidden": {
+    one: "{count} more project has no photos matching the filters.",
+    other: "{count} more projects have no photos matching the filters.",
+  },
+  "projects.loadFailed": "The projects could not be loaded: {error}",
+  "projects.retry": "Try again",
+  "projects.backTitle": "Back to all projects",
+  "projects.takeOut": "Remove from project",
+  "projects.takeOutTitle":
+    "Take the selected photos out of this project. They stay in your library.",
+  "projects.takeOutNone": "Select photos to take them out of this project",
+  "projects.done.created": "“{title}” made with {photos}.",
+  "projects.done.added": {
+    one: "{count} photo added to “{title}”.",
+    other: "{count} photos added to “{title}”.",
+  },
+  "projects.done.takenOut": {
+    one: "{count} photo taken out of “{title}”. It is still in your library.",
+    other:
+      "{count} photos taken out of “{title}”. They are still in your library.",
+  },
+  "projects.done.deleted":
+    "“{title}” deleted. Its photos are still in your library.",
+  "projects.done.dismissed":
+    "“{title}” will not be suggested again. Its photos are still in your library.",
+  "projects.failed.create": "The project could not be made: {error}",
+  "projects.failed.rename": "The project could not be renamed: {error}",
+  "projects.failed.keep": "The project could not be kept: {error}",
+  "projects.failed.delete": "The project could not be deleted: {error}",
+  "projects.failed.add": "The photos could not be added: {error}",
+  "projects.failed.takeOut": "The photos could not be taken out: {error}",
+  "projects.failed.undo": "This could not be undone: {error}",
+  "projects.failed.membership":
+    "Which projects have these photos could not be read: {error}",
+  "projects.add.title": "Add to project",
+  "projects.add.photos": {
+    one: "{count} photo chosen. It can be in several projects.",
+    other: "{count} photos chosen. They can be in several projects.",
+  },
+  "projects.add.wholeSeries":
+    "Whole series are added: every photo of the series you chose.",
+  "projects.add.search": "Find a project",
+  "projects.add.noMatch": "No project is called that.",
+  "projects.add.none": "You have no projects yet. Make the first one:",
+  "projects.add.list": "Projects",
+  "projects.add.hasSome": "Has {held} of {count}",
+  "projects.add.new": "New project",
+  "projects.add.namePlaceholder": "Name (optional)",
+  "projects.add.create": "Create",
+
   "group.title": {
     one: "Series · {count} photo",
     other: "Series · {count} photos",
@@ -654,22 +794,42 @@ export const en = {
   "group.stackTitle": "Stack this series again",
   "group.compare": "Compare",
   "group.compareTitle": "Compare all photos of this series side by side",
-  "group.split": "Split in two",
+  "group.tools": "Merge and split series",
+  "group.split": "Split",
   "group.splitTitle":
-    "Break this series in two where its photos differ most, and pick the best photo of each half",
+    "Split the series right before the current photo, which starts the new series (S)",
+  "group.cut.none": "Select the photo that should start the new series",
+  "group.cut.alone":
+    "The current photo is in no series. Select the photo that should start the new series.",
+  "group.cut.first":
+    "The current photo already starts its series. Select a later one.",
+  "group.cut.stacked":
+    "This series is stacked. Show all of its photos, then select the one that should start the new series.",
+  "group.join.needs": "Select a photo to join it to the one before it",
+  "group.join.none": "There is no photo before this one.",
+  "group.join.already":
+    "This photo is already in one series with the photo before it.",
+  "group.join.order":
+    "Sort the photos by the time they were taken to join one to the photo before it.",
   "group.more": "More actions for this series",
-  "group.merge": "Merge into one series",
+  "group.merge": "Merge",
   "group.mergeTitle":
     "Make one series of everything selected: series and single photos (M)",
+  "group.mergeNeeds":
+    "Select photos of two or more series to merge them (Ctrl+click adds to the selection)",
+  "group.mergeBetween": "Merge these two series",
+  "group.mergeBetweenTitle":
+    "Merge the series above and the series below into one",
   "group.menu.label": "Series actions",
   "group.menu.mergeSelected": "Merge selected into one series",
   "group.menu.compare": "Compare the series",
   "group.menu.preview": "Preview",
-  "group.menu.split": "Split in two",
   "group.menu.splitBefore": "Split before this photo",
   "group.menu.mergePrevious": "Merge with previous series (above)",
   "group.menu.mergeNext": "Merge with next series (below)",
   "group.menu.best": "Make this the best photo",
+  "group.menu.addToProject": "Add to project…",
+  "group.menu.removeFromProject": "Remove from this project",
   "group.menu.reset": "Back to automatic grouping",
   "group.working": "Regrouping…",
   "group.done.merged": {
@@ -1038,12 +1198,14 @@ export const en = {
   "help.culling.undo": "Undo",
   "help.culling.redoAlsoCtrly": "Redo (also Ctrl+Y)",
   "help.group.moving": "Moving around",
+  "help.moving.views": "Photos, Series, Calendar or Projects",
   "help.moving.moveThroughThePhotos": "Move through the photos",
   "help.moving.extendTheSelection": "Extend the selection",
   "help.moving.firstPhotoEndLast": "First photo (End: last)",
   "help.moving.selectAll": "Select every photo in view",
   "help.moving.openThePhotoIn": "Open the photo in the loupe (also V, Enter)",
-  "help.moving.clearTheSelection": "Clear the selection",
+  "help.moving.clearTheSelection":
+    "Clear the selection; then back from a day or project",
   "help.moving.searchPhotos": "Search photos",
   "help.group.series": "Series",
   "help.series.compareTheSelectionOr":
@@ -1052,9 +1214,9 @@ export const en = {
   "help.series.makeThisTheBest": "Make this the best photo of its series",
   "help.series.rejectTheSuggestedRejects":
     "Reject the suggested rejects of this series",
-  "help.series.merge": "Merge the selection into one series",
+  "help.series.merge": "Merge everything selected into one series",
   "help.series.split": "Split the series before this photo",
-  "help.series.join": "Join this photo to the one before it",
+  "help.series.join": "Join the series that starts here to the one before it",
   "help.series.splitPose": "Split the pose before this photo",
   "help.series.joinPose": "Join this photo to the pose before it",
   "help.group.loupe": "Photo (loupe)",
@@ -1098,7 +1260,10 @@ export const en = {
   "tour.next": "Next",
   "tour.photos.title": "Your photos",
   "tour.photos.text":
-    "Every photo, newest day first. Photos that belong together share a card, a series; right-click it to merge or split. These are the copies in your library folder; the originals are never touched.",
+    "Every photo, newest day first. These are the copies in your library folder; the originals are never touched.",
+  "tour.views.title": "Four ways to look",
+  "tour.views.text":
+    "Series puts photos that belong together on one card, where Merge and Split correct what belongs together. Calendar finds a day, and Projects gathers photos of one shoot, event or trip.",
   "tour.decide.title": "Pick, reject, rate",
   "tour.decide.text":
     "Click a photo, then press P to pick, X to reject or 1–5 to give stars. Hold Shift to move on to the next photo. Ctrl+Z undoes.",

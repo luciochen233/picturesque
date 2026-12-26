@@ -79,6 +79,17 @@ Commands
    ``imported_desc`` or ``quality_desc`` (combined score, best first;
    photos not analyzed last). With the capture-date sorts, photos
    without a capture date come last.
+
+   ``from`` and ``to`` are days, both included: a photo is on the day its
+   series starts, and photos after midnight stay with the evening they
+   belong to (:doc:`/architecture/decisions/0024-days`).
+
+   The capture-date sorts go day by day, and within a day series by series.
+   ``flat: true`` lists every photo at its own capture time within its day
+   instead, then by ``id``; undated photos of a dated series come at the end
+   of its day. It has no effect on the other sorts. A cursor continues only
+   the order it came from.
+
    Returns ``{ "photos": [PhotoSummary], "next_cursor": "...", "total": 1234 }``.
    Pass ``next_cursor`` back as ``cursor`` for the next page; it is
    ``null`` on the last page. Paging is keyset-based, so later pages are as
@@ -105,7 +116,8 @@ Commands
    counts match the list.
 
    A ``PhotoSummary`` has ``id``, ``captured_at``, ``day``
-   (``YYYY-MM-DD``, for grouping), ``camera``, ``lens``, ``city``,
+   (``YYYY-MM-DD``, the day the photo belongs to; it can be the day before
+   the date of ``captured_at``), ``camera``, ``lens``, ``city``,
    ``country``, ``flag``, ``rating``, displayed ``width``/``height``,
    ``has_raw``, ``has_image`` (both are ``true`` for a RAW+JPEG pair),
    ``file_name``, ``series_id`` (the first photo of its
@@ -150,6 +162,69 @@ Commands
 ``unmerge_person``
    ``{ "id": 5 }``. Undoes the merge of that person, which shows its own
    name again. Returns ``null``. Unknown ids are ``not_found``.
+
+``projects``
+   Optional ``{ "filter": PhotoQuery }``. Every project, the user's and the
+   suggested ones (:doc:`/architecture/decisions/0025-projects`): the newest
+   last day first, those without dates last. A ``ProjectView`` is:
+
+   .. code-block:: json
+
+      { "id": 4, "name": null, "place": "Porto", "first_day": "2026-04-11",
+        "last_day": "2026-04-15", "photos": 200, "series": 31,
+        "cover_id": 812, "suggested": true }
+
+   ``name`` is ``null`` until the user names the project. ``place`` is the
+   city most of its photos with a place share, else the country most of them
+   share, else ``null``. ``place``, ``first_day`` and ``last_day`` describe
+   the whole project; ``photos``, ``series`` (series among those photos) and
+   ``cover_id`` only its photos matching the filter. A project without a
+   match is listed with 0 photos. The cover is the photo with the highest
+   score, and a rejected one only when all are rejected.
+   ``query_photos`` with ``project`` lists the photos of a project.
+
+``create_project``
+   ``{ "name": "Anna's wedding", "photo_ids": [7, 8], "whole_series": true }``.
+   Makes a project of the user and returns its ``ProjectView``. A blank or
+   ``null`` name leaves it unnamed; a name has at most 100 characters.
+   ``whole_series`` (default ``false``), here and below, adds every other
+   photo of these photos' series. Without photos it is
+   ``invalid_arguments``.
+
+``rename_project``
+   ``{ "id": 4, "name": "The north" }``. Names the project, or clears the
+   name when it is blank or ``null``, and keeps it. Returns its
+   ``ProjectView``.
+
+``keep_project``
+   ``{ "id": 4 }``. Makes a suggested project the user's: from now on only
+   new photos of the same shoot or trip join it by themselves. Returns its
+   ``ProjectView``.
+
+``delete_project``
+   ``{ "id": 4 }``. Hides the project and returns ``null``. Its photos stay
+   in the library, and it is not suggested again. Deleting it twice is not
+   an error.
+
+``restore_project``
+   ``{ "id": 4 }``. Brings a deleted project back as it was, kept or
+   suggested, and returns its ``ProjectView``.
+
+``add_to_project`` / ``remove_from_project``
+   ``{ "id": 4, "photo_ids": [7, 8], "whole_series": false }``. Adds photos
+   to a project or takes them out, and keeps the project. Returns
+   ``{ "project": ProjectView, "photo_ids": [8] }`` with the photos that
+   were not in it before, or that were in it: the other command with these
+   ids undoes the change. A photo taken out stays in the library and does
+   not join the project by itself again.
+
+``photo_projects``
+   ``{ "photo_ids": [7, 8] }``. The projects any of these photos are in, as
+   ``{ "project_id": 4, "photos": 2 }`` with how many of them are.
+
+   All project commands change everything or nothing. An unknown photo or
+   project is ``not_found``; so is a deleted project, except for
+   ``restore_project`` and ``delete_project``.
 
 ``get_photo``
    ``{ "photo_id": 7 }``. A ``PhotoDetail``: capture time and UTC offset,
@@ -198,13 +273,23 @@ Commands
    (auto-picked photos are undecided); both follow the filter.
 
 ``photo_groups``
-   Optional ``{ "filter": PhotoQuery }``, for sorts by capture time only.
+   Optional ``{ "filter": PhotoQuery }``, for sorts by capture time without
+   ``flat`` only (``invalid_arguments`` otherwise).
    The timeline as runs of photos in the order of ``query_photos``, so a
    grid can be laid out before its photos are loaded: each has a
    ``series_id`` (``null`` for photos in no series), the ``day`` section it
    is in, ``count`` (matching photos), ``size`` (all photos of the series),
    ``likeliness``, ``edited`` and ``start`` (when the series starts). The
    counts add up to the filter's total.
+
+``calendar_days``
+   Optional ``{ "filter": PhotoQuery }``. The days with matching photos,
+   newest first: ``[{ "day": "2026-10-12", "photos": 21, "series": 5,
+   "cover_id": 12 }]``. ``series`` counts the series among the photos, and
+   ``cover_id`` is the best of them: the highest combined score, a rejected
+   photo only when there is no other. Undated photos are in no day.
+   ``query_photos`` with ``from`` and ``to`` set to ``day`` lists the same
+   photos.
 
 ``library_stats``
    No arguments. Keepers per camera and lens and focal lengths per camera
@@ -690,6 +775,11 @@ events from ``GET /api/events``.
 ``series_changed``
    ``{ "series": 12, "photos": 57 }``: series membership changed (after
    analysis, an import, an edit or a settings change).
+
+``projects_changed``
+   ``{ "projects": 5 }``: projects were suggested again and some changed
+   (photos joined or left, or a suggestion came or went); ``projects`` is
+   how many there are. Not sent for the project commands.
 
 ``originals_progress``
    An ``OriginalsStatus`` (see ``delete_originals``), sent while originals

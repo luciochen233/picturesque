@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import type { ColorLabel, PhotoFacets } from "../api";
+  import type { ColorLabel, PhotoFacets, PhotoQuery } from "../api";
   import ClearDialog from "../session/ClearDialog.svelte";
   import FinishDialog from "../session/FinishDialog.svelte";
   import ExportDialog from "./ExportDialog.svelte";
@@ -17,6 +17,8 @@
     /** The loaded counts (the store's facets, once loaded). */
     facets: PhotoFacets;
     filters: Filters;
+    /** The photos on screen. */
+    query: PhotoQuery;
     selectedIds: number[];
     inFolder: boolean;
     folder: string | null;
@@ -30,6 +32,7 @@
     store,
     facets,
     filters,
+    query,
     selectedIds,
     inFolder,
     folder,
@@ -57,9 +60,7 @@
   />
 {:else if open === "export"}
   <ExportDialog
-    view={filters.search
-      ? { photo_ids: store.photos.map((p) => p.id) }
-      : filters.toQuery()}
+    view={filters.search ? { photo_ids: store.photos.map((p) => p.id) } : query}
     viewCount={store.total}
     selected={selectedIds}
     picks={flagged("pick")}

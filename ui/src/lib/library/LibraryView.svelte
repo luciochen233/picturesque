@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { untrack } from "svelte";
   import { t } from "../i18n";
   import * as api from "../api";
   import ContextMenu from "../components/ContextMenu.svelte";
   import { AnalysisProgress } from "./analysis.svelte";
   import { SidecarProgress } from "./sidecars.svelte";
   import { allPhotos } from "./suggestions";
-  import ClassicCompare from "./ClassicCompare.svelte";
-  import Compare from "./Compare.svelte";
+  import AddToProject from "./AddToProject.svelte";
   import DarktableNote from "../session/DarktableNote.svelte";
   import Tour from "../tour/Tour.svelte";
   import { CULLING_TOUR } from "../tour/steps";
-  import { Culling } from "./culling.svelte";
+  import { Culling, type Step } from "./culling.svelte";
   import FilterPanel from "./FilterPanel.svelte";
   import { Filters, persistentStorageOrNull } from "./filters.svelte";
   import type { Layout } from "./layout";
@@ -20,19 +19,26 @@
   import LibraryEmpty from "./LibraryEmpty.svelte";
   import { LibraryCursor } from "./library-cursor.svelte";
   import { followEvents } from "./library-events";
-  import { decide, libraryKey } from "./library-keys";
+  import { libraryKey } from "./library-keys";
   import { LibraryMenu } from "./library-menu.svelte";
+  import LibraryOpened from "./LibraryOpened.svelte";
+  import LibraryOverview from "./LibraryOverview.svelte";
+  import { LibraryOverviews } from "./library-overviews.svelte";
+  import { LibraryPlaces, photoById } from "./library-places";
+  import { PhotoProjects } from "./library-projects.svelte";
   import { LibrarySearch } from "./library-search.svelte";
-  import Loupe from "./Loupe.svelte";
+  import { LibraryTimeline } from "./library-timeline.svelte";
+  import { LibraryViews } from "./library-views.svelte";
+  import LibraryViewer from "./LibraryViewer.svelte";
+  import NoMatch from "./NoMatch.svelte";
   import { Regroup } from "./regroup.svelte";
   import RegroupNotice from "./RegroupNotice.svelte";
   import { onSelectAll } from "./select-all";
   import { Selection } from "./selection.svelte";
   import { SeriesActions } from "./series-actions.svelte";
-  import { Stacks } from "./stack";
+  import { SeriesCut } from "./series-cut.svelte";
   import { LibraryStore } from "./store.svelte";
   import Timeline from "./Timeline.svelte";
-  import type { PhotoView } from "./view-switch";
 
   interface Props {
     /** Opens the import activity. */
@@ -86,6 +92,7 @@
   let dialog = $state<Dialog | null>(null);
 
   const filters = new Filters(undefined, persistentStorageOrNull());
+  const views = new LibraryViews(persistentStorageOrNull());
   const sidecars = new SidecarProgress(api);
   let showFilters = $state(true);
   let searchInput = $state<HTMLInputElement>();
@@ -93,37 +100,29 @@
     new LibrarySearch(api, store, (text) => t("library.matching", { text })),
   );
 
-  /** The timeline shows what the filters say once this is done. */
-  let applied: Promise<void> = Promise.resolve();
-  let lastView: string | null = null;
-  let lastQuery: string | null = null;
-  // Reload whenever the filters change.
-  $effect(() => {
-    const query = filters.toQuery();
-    const text = filters.search;
-    const key = JSON.stringify([query, text]);
-    if (key === lastQuery) return;
-    lastQuery = key;
-    const view = JSON.stringify([{ ...query, expanded_series: null }, text]);
-    // Expanding or stacking one series keeps the place in the timeline.
-    if (view === lastView && !search.searching) {
-      applied = store.updateFilter(query);
-      return;
-    }
-    // Other photos: their places change, so the selection resets.
-    if (lastView !== null) selection.clear();
-    lastView = view;
-    filters.save();
-    search.text = text;
-    applied = search.apply(query, text);
-  });
-  const stacks = $derived(
-    new Stacks(filters, store, async () => {
-      // The effect above runs first.
-      await tick();
-      await applied;
+  let grid = $state<Timeline>();
+  let firstVisible = 0;
+  const byId = (id: number) => photoById(api, id);
+  const timeline = $derived(
+    new LibraryTimeline({
+      filters,
+      views,
+      store,
+      selection,
+      search,
+      photoById: byId,
+      firstVisible: () => (grid ? firstVisible : 0),
+      scrollTo: (index) => {
+        grid?.scrollTo(index);
+        return !!grid;
+      },
     }),
   );
+  // Before the view changes, while the photos on screen are known.
+  $effect.pre(() => timeline.follow());
+  /** What is loaded is what this view is about. */
+  const ready = $derived(timeline.shown?.scope === views.scope);
+  const query = $derived(views.query(filters.toQuery()));
 
   /** Ids of the selected photos that are loaded. */
   const selectedIds = $derived(
@@ -133,7 +132,6 @@
   );
 
   let layout = $state.raw<Layout>();
-  let firstVisible = 0;
   const cursor = $derived(
     new LibraryCursor(store, selection, api, persistentStorageOrNull()),
   );
@@ -145,29 +143,94 @@
       selection,
       cursor,
       () => culling,
-      (ids) => filters.followExpanded(ids),
+      (ids, before) => filters.followExpanded(ids, before),
+      (id) => places.goTo(id),
     ),
   );
+  const cut = $derived(
+    new SeriesCut(store, selection, cursor, filters, regroup),
+  );
+  /** Records a step other than a merge or split of series, whose notice
+   * would undo it instead. */
+  const record = (step: Step) => {
+    dismiss();
+    culling.record(step);
+  };
+  /** Takes away what the last change said: something else was done. */
+  function dismiss() {
+    regroup.dismiss();
+    overviews.projects.dismiss();
+  }
   const series = $derived(
     new SeriesActions(api, store, selection, cursor, () => ({
       flagPhotos: (photos, flag) => culling.flagPhotos(photos, flag),
-      record: (step) => {
-        // Its Undo button would undo this step instead.
-        regroup.dismiss();
-        culling.record(step);
-      },
+      record,
       during: (work) => culling.during(work),
     })),
   );
+  const places = $derived(
+    new LibraryPlaces(
+      store,
+      timeline.stacks,
+      selection,
+      cursor,
+      series,
+      culling,
+      byId,
+    ),
+  );
+  const overviews = $derived(
+    new LibraryOverviews(
+      api,
+      views,
+      record,
+      () => void store.refresh(),
+      (step) => culling.undoStep(step),
+    ),
+  );
+  $effect(() => overviews.follow(filters, search));
+  $effect(() => overviews.followProject());
+  const projects = $derived(
+    new PhotoProjects(
+      api,
+      store,
+      cursor,
+      filters,
+      () => (views.current === "projects" ? views.project : null),
+      overviews.projects,
+      () => ({
+        fail: (message) => (culling.error = message),
+        during: (work) => culling.during(work),
+      }),
+    ),
+  );
+  // One notice at a time: the newest.
+  $effect(() => {
+    if (regroup.working || regroup.said)
+      untrack(() => overviews.projects.dismiss());
+  });
+  // The dialog lists every project, also from another view.
+  $effect(() => {
+    if (projects.adding) untrack(() => overviews.loadProjects());
+  });
   const menu = $derived(
-    new LibraryMenu(api, store, selection, cursor, series, regroup),
+    new LibraryMenu(
+      api,
+      store,
+      selection,
+      cursor,
+      series,
+      regroup,
+      filters,
+      projects,
+    ),
   );
   // A refresh can drop decided photos (under a filter on decisions) or
   // reorder series: selection and loupe follow their photos.
   $effect(() => {
     store.onreorder = (before, after) => {
       cursor.remap(before, after);
-      if (cursor.inside) void placeAgain(cursor.inside);
+      if (cursor.inside) void places.placeAgain(cursor.inside);
     };
     return () => (store.onreorder = null);
   });
@@ -175,7 +238,7 @@
   // auto-picked, rating) it also changes which photos match.
   $effect(() =>
     culling.subscribe((decisions) => {
-      regroup.dismiss();
+      dismiss();
       cursor.decided(decisions);
       const byDecision =
         filters.flags.length > 0 || filters.autoPicked || filters.minRating > 0;
@@ -193,62 +256,6 @@
     }
   }
 
-  async function toggleStack(seriesId: number, photoId: number) {
-    const at = await stacks.toggle(seriesId, photoId);
-    if (at !== null) selection.click(at);
-  }
-
-  /** Goes to a photo of the series in the loupe that was not in the list:
-   * it is further down, or inside the stack, which stays one. */
-  async function reveal(photo: api.PhotoSummary) {
-    const from = cursor.loupe;
-    if (from === null) return;
-    const shown = store.photos[from]?.id;
-    const place = await stacks.place(photo);
-    // Meanwhile the loupe may have been closed, or moved on.
-    if (place === null || cursor.loupe === null) return;
-    if (store.photos[cursor.loupe]?.id !== shown) return;
-    cursor.open(place.index, place.inside);
-  }
-
-  /** After a refresh the photo shown from inside a stack can be on top of
-   * it, or in another series. */
-  async function placeAgain(photo: api.PhotoSummary) {
-    const place = await stacks.find(photo.id, photoById).catch(() => null);
-    // Meanwhile the loupe may have been closed, or moved on.
-    if (place && cursor.inside?.id === photo.id)
-      cursor.open(place.index, place.inside);
-  }
-
-  /** Changes between the loupe and the compare views, on the same photo. A
-   * photo inside a stack is left for the stack, which shows the best one. */
-  async function show(
-    view: PhotoView,
-    photoId: number | undefined,
-    pickId: number | undefined,
-  ) {
-    if (view !== "preview") return series.switchCompare(view, photoId, pickId);
-    if (photoId === undefined) return;
-    const compared = series.compare;
-    try {
-      let place = await stacks.find(photoId, photoById);
-      const candidate = place?.inside ? photoId : undefined;
-      // The stack it was opened from is the pick's.
-      if (candidate !== undefined && pickId !== undefined)
-        place = (await stacks.find(pickId, photoById)) ?? place;
-      // Meanwhile the comparison may have been closed.
-      if (series.compare !== compared) return;
-      if (place === null) culling.error = t("compare.hidden");
-      else series.leaveForLoupe(place.index, pickId, candidate);
-    } catch (e) {
-      culling.error = api.ApiError.from(e).message;
-    }
-  }
-
-  async function photoById(id: number): Promise<api.PhotoSummary | null> {
-    const page = await api.queryPhotos({ photo_ids: [id], limit: 1 });
-    return page.photos[0] ?? null;
-  }
   // Only the loupe opened from a comparison leads back to it.
   $effect(() => {
     if (cursor.loupe === null) series.forget();
@@ -274,8 +281,8 @@
   $effect(() =>
     onSelectAll(() => {
       if (!active()) return false;
-      // In the loupe only the page's text is kept from being selected.
-      if (cursor.loupe === null) void cursor.selectAll();
+      // Elsewhere only the page's text is kept from being selected.
+      if (cursor.loupe === null && views.browsing) void cursor.selectAll();
       return true;
     }),
   );
@@ -288,6 +295,8 @@
       culling,
       series,
       regroup,
+      cut,
+      views,
       layout,
       firstVisible,
       focusSearch: () => searchInput?.focus(),
@@ -304,8 +313,15 @@
     void sidecars.load();
     return followEvents({
       onAppEvent: api.onAppEvent,
-      imported: () => void (store.total === 0 ? store.load() : store.refresh()),
-      regrouped: () => void store.refresh(),
+      imported: () => {
+        void (store.total === 0 ? store.load() : store.refresh());
+        overviews.reload();
+      },
+      regrouped: () => {
+        void store.refresh();
+        overviews.reload();
+      },
+      projects: () => overviews.projectsChanged(),
       progress: [analysis, sidecars],
     });
   });
@@ -316,11 +332,12 @@
 <section class="library" aria-label={t("library.label")} bind:this={section}>
   {#if store.error}
     <p class="error-text" role="alert">{store.error}</p>
-  {:else if store.facets && store.total === 0 && !filters.active}
+  {:else if store.facets && store.total === 0 && timeline.shown?.scope === "all" && !filters.active && !timeline.shown.filtered}
     <LibraryEmpty {importing} {hasLibrary} {inFolder} {onimport} {onsetup} />
   {:else if store.facets}
     {#if inFolder}<DarktableNote />{/if}
     <LibraryBar
+      {views}
       {store}
       facets={store.facets}
       {filters}
@@ -329,6 +346,8 @@
       {culling}
       {series}
       {regroup}
+      {cut}
+      {projects}
       {sidecars}
       {analysis}
       {selectedIds}
@@ -353,50 +372,62 @@
         </aside>
       {/if}
       <div class="grid">
-        {#if store.total === 0}
-          <div class="no-match">
-            <p class="muted" data-testid="no-match">
-              {filters.search
-                ? t("library.noMatchSearch", { search: filters.search })
-                : t("library.noMatch")}
-            </p>
-            {#if filters.active}
-              <button
-                onclick={() => filters.clear()}
-                data-testid="no-match-clear">{t("library.clearFilters")}</button
-              >
-            {/if}
+        <LibraryOpened
+          {views}
+          {overviews}
+          {selectedIds}
+          ontakeout={() => void projects.remove()}
+        />
+        {#if !views.browsing}
+          <div class="photos"><LibraryOverview {views} {overviews} /></div>
+        {:else if ready && store.total === 0}
+          <NoMatch {filters} opened={views.opened} />
+        {:else if ready}
+          <div class="photos">
+            {#key views.scope}
+              <Timeline
+                bind:this={grid}
+                {store}
+                {selection}
+                grouped={timeline.shown?.grouped}
+                onopen={(i) => cursor.open(i)}
+                onlayout={(l) => (layout = l)}
+                onvisible={(ids, first) => {
+                  firstVisible = first;
+                  analysis.visible(ids);
+                }}
+                stacked={filters.stacked}
+                expanded={filters.expanded}
+                onstack={(id, photo) => void places.toggleStack(id, photo)}
+                showQuality={views.sort(filters.sort) === "quality_desc"}
+                onselectrun={(run, keys) => void cursor.selectRun(run, keys)}
+                oncompare={(id) => void series.compareSeries(id)}
+                {cut}
+                onmerge={(index) => void regroup.mergeWith(index, "previous")}
+                onmenu={(target, at) => void menu.show(target, at)}
+              />
+            {/key}
           </div>
-        {:else}
-          <Timeline
-            {store}
-            {selection}
-            onopen={(i) => cursor.open(i)}
-            onlayout={(l) => (layout = l)}
-            onvisible={(ids, first) => {
-              firstVisible = first;
-              analysis.visible(ids);
-            }}
-            stacked={filters.stacked}
-            expanded={filters.expanded}
-            onstack={(id, photo) => void toggleStack(id, photo)}
-            showQuality={filters.sort === "quality_desc"}
-            onselectrun={(run, keys) => void cursor.selectRun(run, keys)}
-            oncompare={(id) => void series.compareSeries(id)}
-            onsplit={(id) => void regroup.split(id)}
-            onmenu={(target, at) => void menu.show(target, at)}
-          />
         {/if}
         <RegroupNotice
           notice={regroup.notice}
           error={regroup.error}
+          hint={regroup.hint}
+          raised={cursor.loupe !== null}
           working={regroup.working}
           onundo={() => void culling.undo()}
           onclose={() => regroup.dismiss()}
         />
       </div>
     </div>
-    {#if tour && store.total > 0 && cursor.loupe === null && !series.compare && !dialog}
+    {#if projects.adding}
+      <AddToProject
+        projects={overviews.projects}
+        {...projects.adding}
+        onclose={() => (projects.adding = null)}
+      />
+    {/if}
+    {#if tour && ready && views.browsing && store.total > 0 && cursor.loupe === null && !series.compare && !dialog}
       <Tour steps={CULLING_TOUR} onend={() => ontourend?.()} />
     {/if}
     <LibraryDialogs
@@ -404,67 +435,23 @@
       {store}
       facets={store.facets}
       {filters}
+      {query}
       {selectedIds}
       {inFolder}
       {folder}
       {autoLabel}
       {onnextfolder}
     />
-    {#if series.compare && series.compareView === "classic"}
-      <ClassicCompare
-        ids={series.compare.ranked ?? series.compare.ids}
-        activeId={series.compare.activeId ?? series.compare.pickId}
-        scores={series.compare.scores}
-        {culling}
-        onclose={(id) => series.closeCompare(id)}
-        onview={(view, id, pickId) => void show(view, id, pickId)}
-      />
-    {:else if series.compare}
-      <Compare
-        ids={series.compare.ids}
-        pickId={series.compare.pickId}
-        activeId={series.compare.activeId}
-        scores={series.compare.scores}
-        {culling}
-        onclose={(id) => series.closeCompare(id)}
-        onview={(view, id, pickId) => void show(view, id, pickId)}
-      />
-    {/if}
-    {#if cursor.loupe !== null}
-      <Loupe
-        {store}
-        libraryFolder={sidecars.status?.folder ?? null}
-        index={cursor.loupe}
-        inside={cursor.inside}
-        onnavigate={(i) => {
-          cursor.loupe = i;
-          selection.click(i);
-        }}
-        onclose={() => (cursor.loupe = null)}
-        onperson={(id) => {
-          filters.person = id;
-          cursor.loupe = null;
-        }}
-        onreveal={(photo) => void reveal(photo)}
-        compared={series.left?.ids}
-        onview={(view) => {
-          if (view !== "preview") void series.openCompare(view);
-        }}
-        onflag={(flag) =>
-          void decide(
-            { cursor, culling },
-            (photos) => culling.flagPhotos(photos, flag),
-            cursor.autoAdvance,
-          )}
-        onrate={(rating) =>
-          void decide(
-            { cursor, culling },
-            (photos) => culling.ratePhotos(photos, rating),
-            cursor.autoAdvance,
-          )}
-        bind:autoAdvance={cursor.autoAdvance}
-      />
-    {/if}
+    <LibraryViewer
+      {store}
+      {selection}
+      {cursor}
+      {series}
+      {culling}
+      {places}
+      {filters}
+      libraryFolder={sidecars.status?.folder ?? null}
+    />
   {/if}
 </section>
 {#if menu.open}
@@ -498,13 +485,13 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
-  }
-
-  .no-match {
-    margin-top: 3rem;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 0.6rem;
+  }
+
+  .photos {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
   }
 </style>

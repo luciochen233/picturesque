@@ -31,13 +31,37 @@ export function groupTitle(group: Pick<PhotoGroup, "count" | "size">): string {
     : t("group.title", { count });
 }
 
+/** A photo's local day and time, read as UTC and to be shown as UTC: in this
+ * computer's zone some hours (and days) do not exist. `null` for anything
+ * else. */
+function asUtc(local: string | null): number | null {
+  const parts = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?/.exec(local ?? "");
+  if (!parts) return null;
+  const [, year, month, day, hour, minute] = parts.map(Number);
+  return Date.UTC(year!, month! - 1, day, hour || 0, minute || 0);
+}
+
 /** The time of day a series starts (`start` is local, without an offset);
  * empty when unknown. */
 export function groupTime(start: string | null): string {
-  const at = start === null ? NaN : Date.parse(start);
-  if (Number.isNaN(at)) return "";
+  const at = asUtc(start);
+  if (at === null) return "";
   return new Intl.DateTimeFormat(i18n.language, {
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "UTC",
+  }).format(at);
+}
+
+/** The heading of a day (`YYYY-MM-DD`) in the timeline. */
+export function dayHeading(day: string): string {
+  const at = asUtc(day);
+  if (at === null) return day;
+  return new Intl.DateTimeFormat(i18n.language, {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
   }).format(at);
 }

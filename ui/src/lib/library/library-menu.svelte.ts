@@ -3,6 +3,7 @@ import type { SeriesView } from "../api";
 import type { OpenMenu } from "../components/menu";
 import { runAt } from "./groups";
 import type { LibraryCursor } from "./library-cursor.svelte";
+import type { PhotoProjects } from "./library-projects.svelte";
 import type { Regroup } from "./regroup.svelte";
 import type { Selection } from "./selection.svelte";
 import type { SeriesActions } from "./series-actions.svelte";
@@ -20,6 +21,8 @@ export class LibraryMenu {
     private readonly cursor: LibraryCursor,
     private readonly series: SeriesActions,
     private readonly regroup: Regroup,
+    private readonly stacks: MenuActions["stacks"],
+    private readonly projects: PhotoProjects,
   ) {}
 
   close(): void {
@@ -28,7 +31,7 @@ export class LibraryMenu {
 
   /** Opens the menu of a photo or series at a point of the window. What is
    * outside the selection is selected first, so that it is clear what the
-   * menu is about. */
+   * menu is about; a photo becomes the current one. */
   async show(target: MenuTarget, at: { x: number; y: number }): Promise<void> {
     const { list, selection, cursor, regroup } = this;
     const { index, header } = target;
@@ -37,6 +40,7 @@ export class LibraryMenu {
     const inside = selection.hasRange(index, last);
     if (!inside && run) void cursor.selectRun(run);
     else if (!inside) selection.click(index);
+    else if (!header) selection.focus = index;
 
     const actions = this.actions(inside && regroup.mergeable);
     const items = seriesMenu(target, actions);
@@ -54,18 +58,23 @@ export class LibraryMenu {
   }
 
   private actions(mergesSelection: boolean): MenuActions {
-    const { list, cursor, series, regroup } = this;
+    const { list, cursor, series, regroup, stacks, projects } = this;
     return {
       list,
+      stacks,
       mergesSelection,
       neighbour: (index, side) => regroup.neighbour(index, side),
       mergeSelected: () => void regroup.mergeSelected(),
       mergeWith: (index, side) => void regroup.mergeWith(index, side),
       compare: (id, from) => void series.compareSeries(id, from),
       preview: (index) => cursor.open(index),
-      split: (id, before) => void regroup.split(id, before),
+      split: (id) => void regroup.split(id),
       chooseBest: (id) => void series.makeBest(id),
       reset: (id) => void regroup.reset(id),
+      addToProject: (header) => void projects.add(header),
+      removeFromProject: projects.opened()
+        ? (header) => void projects.remove(header)
+        : undefined,
     };
   }
 }

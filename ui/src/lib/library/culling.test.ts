@@ -181,6 +181,32 @@ describe("Culling", () => {
     expect(culling.canRedo).toBe(false);
   });
 
+  it("undoes one step from the middle of the history, once", async () => {
+    const list = { photos: [photo(1)] };
+    const culling = new Culling(backend(list), list);
+    const undo = vi.fn(async () => {});
+    const redo = vi.fn(async () => {});
+    const step = { undo, redo };
+    culling.record(step);
+    await culling.flag([0], "pick");
+
+    undo.mockRejectedValueOnce(new Error("busy"));
+    await culling.undoStep(step);
+    expect(culling.error).toBe("busy");
+    await culling.undoStep(step);
+    await culling.undoStep(step);
+    expect(undo).toHaveBeenCalledTimes(2);
+    expect(list.photos[0]!.flag).toBe("pick");
+
+    // The next undo is about the decision, not about nothing.
+    await culling.undo();
+    expect(list.photos[0]!.flag).toBe("unflagged");
+    expect(culling.canUndo).toBe(false);
+    await culling.redo();
+    await culling.redo();
+    expect(redo).toHaveBeenCalledOnce();
+  });
+
   it("keeps a step it could not undo", async () => {
     const list = { photos: [photo(1)] };
     const culling = new Culling(backend(list), list);

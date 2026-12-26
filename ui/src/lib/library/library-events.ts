@@ -7,6 +7,8 @@ export interface EventScope {
   imported(): void;
   /** Shows series that changed. */
   regrouped(): void;
+  /** Shows projects that changed. */
+  projects(): void;
   /** Followers of background progress. */
   progress: { handle(event: AppEvent): void }[];
 }
@@ -28,6 +30,7 @@ export function followEvents(scope: EventScope): () => void {
         }, LIVE_REFRESH_MS);
       lastImported = event.imported;
     } else if (event.type === "series_changed") scope.regrouped();
+    else if (event.type === "projects_changed") scope.projects();
     for (const follower of scope.progress) follower.handle(event);
   });
   return () => {

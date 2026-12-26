@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use chrono::{FixedOffset, NaiveDateTime};
+use chrono::{FixedOffset, NaiveDate, NaiveDateTime};
 use picturesque_app::ports::catalog::{
     AnalyzerId, CatalogError, PhotoCatalog, SeriesPhoto, StoredSeries,
 };
@@ -200,6 +200,13 @@ impl PhotoCatalog for SqliteCatalog {
         filter: Option<&picturesque_app::library::PhotoQuery>,
     ) -> Result<picturesque_app::library::PhotoFacets, CatalogError> {
         self.photo_facets(filter)
+    }
+
+    fn calendar_days(
+        &self,
+        query: &picturesque_app::library::PhotoQuery,
+    ) -> Result<Vec<picturesque_app::library::CalendarDay>, CatalogError> {
+        self.load_calendar_days(query)
     }
 
     fn groups(
@@ -495,6 +502,10 @@ impl PhotoCatalog for SqliteCatalog {
 
     fn replace_series(&self, series: &[StoredSeries]) -> Result<(), CatalogError> {
         self.save_series(series)
+    }
+
+    fn replace_days(&self, days: &[(PhotoId, NaiveDate)]) -> Result<(), CatalogError> {
+        self.save_days(days)
     }
 
     fn series_of(&self, id: PhotoId) -> Result<Option<StoredSeries>, CatalogError> {

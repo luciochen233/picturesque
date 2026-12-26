@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { jpeg } from "./fixtures";
-import { call, importFiles } from "./helpers";
+import { call, importFiles, openSeriesView } from "./helpers";
 
 type SeriesView = {
   photo_id: number;
@@ -173,6 +173,7 @@ test("puts series on cards, marks the best photo and stacks series", async ({
     .toBe(3);
 
   await page.goto("/");
+  await openSeriesView(page);
   await page.getByTestId("filter-from").fill(DAY);
   await page.getByTestId("filter-to").fill(DAY);
   const timeline = page.getByTestId("timeline");
@@ -231,52 +232,66 @@ test("puts series on cards, marks the best photo and stacks series", async ({
   await call(request, "choose_best", { photo_id: b, best: false });
 });
 
-test("S and J correct series from the grid", async ({ page, request }) => {
+test("S and J split and join before the current photo", async ({
+  page,
+  request,
+}) => {
   const DAY = "2006-08-08";
   const at = (s: number) => new Date(`${DAY}T07:00:0${s}`);
   await importFiles(request, {
     "fix/a.JPG": { bytes: jpeg(9401), time: at(0) },
     "fix/b.JPG": { bytes: jpeg(9402), time: at(1) },
     "fix/c.JPG": { bytes: jpeg(9403), time: at(2) },
+    "fix/d.JPG": { bytes: jpeg(9404), time: at(3) },
   });
-  const [a, b] = (
-    await call<Page>(request, "query_photos", {
-      from: DAY,
-      to: DAY,
-      sort: "captured_asc",
-    })
-  ).photos.map((p) => p.id);
-  const series = (id: number | undefined) =>
-    call<SeriesView>(request, "photo_series", { photo_id: id });
-  await expect
-    .poll(async () => (await series(a)).photo_ids.length, { timeout: 60_000 })
-    .toBe(3);
+  const day = { from: DAY, to: DAY, sort: "captured_asc" };
+  const photos = async () =>
+    (await call<Page>(request, "query_photos", day)).photos;
+  const [a, b, c, d] = (await photos()).map((p) => p.id);
+  const series = async () => (await photos()).map((p) => p.series_id);
+  await expect.poll(series, { timeout: 60_000 }).toEqual([a, a, a, a]);
 
   await page.goto("/");
+  await openSeriesView(page);
   await page.getByTestId("filter-from").fill(DAY);
   await page.getByTestId("filter-to").fill(DAY);
   const timeline = page.getByTestId("timeline");
   const card = timeline.getByTestId("series-card");
   await expect(card).toHaveCount(1);
-  await timeline.locator(`[data-photo-id="${b}"]`).click();
+  await timeline.locator(`[data-photo-id="${c}"]`).click();
 
-  // S splits before the photo (a is left alone); again undoes it.
+  // S does what the Split button does; J is the way back.
   await page.keyboard.press("s");
-  await expect.poll(async () => (await series(a)).series_id).toBeNull();
+  await expect(card).toHaveCount(2);
+  expect(await series()).toEqual([a, a, c, c]);
+  await page.keyboard.press("s");
+  await expect(page.getByTestId("regroup-notice")).toContainText(
+    "already starts its series",
+  );
+  expect(await series()).toEqual([a, a, c, c]);
+  await page.keyboard.press("j");
   await expect(card).toHaveCount(1);
-  await page.keyboard.press("s");
-  await expect.poll(async () => (await series(a)).photo_ids.length).toBe(3);
+  expect(await series()).toEqual([a, a, a, a]);
 
-  // J records a join, again removes it.
+  // The same keys on the photo in the loupe.
+  await timeline.locator(`[data-photo-id="${b}"]`).dblclick();
+  await expect(page.getByTestId("loupe")).toBeVisible();
+  await page.keyboard.press("s");
+  await expect.poll(series).toEqual([null, b, b, b]);
+  await expect(page.getByTestId("loupe-image")).toHaveAttribute(
+    "src",
+    new RegExp(`/preview/${b}$`),
+  );
   await page.keyboard.press("j");
-  await expect.poll(async () => (await series(b)).edit).toBe("join");
-  await page.keyboard.press("j");
-  await expect.poll(async () => (await series(b)).edit).toBeNull();
+  await expect.poll(series).toEqual([a, a, a, a]);
+  await page.keyboard.press("Escape");
 
   // Shift+S works on poses, which scenes do not have.
   await page.keyboard.press("Shift+S");
   await expect(page.getByRole("alert")).toContainText("people or animals");
-  expect((await series(b)).pose_edit).toBeNull();
+  await call(request, "reset_series", { photo_id: a });
+  expect(await series()).toEqual([a, a, a, a]);
+  expect(d).toBeDefined();
 });
 
 test("merges and splits series in the grid, and undoes it", async ({
@@ -300,6 +315,7 @@ test("merges and splits series in the grid, and undoes it", async ({
   await expect.poll(series, { timeout: 60_000 }).toEqual([a, a, c, c]);
 
   await page.goto("/");
+  await openSeriesView(page);
   await page.getByTestId("sort").selectOption("captured_asc");
   await page.getByTestId("filter-from").fill(DAY);
   await page.getByTestId("filter-to").fill(DAY);
@@ -309,12 +325,14 @@ test("merges and splits series in the grid, and undoes it", async ({
   await expect(titles).toHaveCount(2);
 
   // Select both series by their headers and merge them.
+  const merge = page.getByTestId("merge-series");
   await titles.nth(0).click();
   await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
+  await expect(merge).toBeDisabled();
+  await expect(merge).toHaveAttribute("title", /two or more series/);
   await titles.nth(1).click({ modifiers: ["ControlOrMeta"] });
   await expect(page.getByTestId("selection-count")).toHaveText("4 selected");
-  await expect(page.getByTestId("merge-series")).toBeVisible();
-  await page.keyboard.press("m");
+  await merge.click();
   await expect(titles).toHaveText([/Series · 4 photos/]);
   await expect(timeline.getByTestId("group-edited")).toBeVisible();
   await expect(notice).toBeVisible();
@@ -338,19 +356,121 @@ test("merges and splits series in the grid, and undoes it", async ({
   await page.getByTestId("regroup-undo").click();
   await expect(titles).toHaveText([/Series · 4 photos/]);
 
-  // Split in two from the header selects the first half.
-  await timeline.getByTestId("group-split").click();
-  await expect(timeline.getByTestId("series-card")).not.toHaveCount(0);
-  await expect(notice).toBeVisible();
-  await expect
-    .poll(async () => new Set(await series()).size)
-    .toBeGreaterThan(1);
+  // Split cuts before the current photo, and shows where beforehand.
+  const split = page.getByTestId("split-series");
+  const photo = (id: number) => timeline.locator(`[data-photo-id="${id}"]`);
+  const line = timeline.getByTestId("cut-line");
+  await photo(a!).click();
+  await expect(split).toBeDisabled();
+  await photo(c!).click();
+  await expect(split).toBeEnabled();
+  await expect(line).toHaveCount(0);
+  const before = (await photo(c!).boundingBox())!;
+  await split.hover();
+  await expect(line).toBeVisible();
+  const cut = (await line.boundingBox())!;
+  expect(cut.x + cut.width).toBeLessThanOrEqual(before.x);
+  expect(cut.x).toBeGreaterThan(
+    before.x - (await photo(b!).boundingBox())!.width,
+  );
+  expect(await photo(c!).boundingBox()).toEqual(before);
+  await page.screenshot({ path: test.info().outputPath("series-cut.png") });
+  await split.click();
+  await expect(titles).toHaveCount(2);
+  expect(await series()).toEqual([a, a, c, c]);
+  // The photo that starts the new series is still the current one, so the
+  // next cut can follow right away.
+  await page.keyboard.press("ArrowRight");
+  await expect(photo(d!)).toHaveAttribute("aria-pressed", "true");
+  await timeline.getByTestId("group-split").nth(1).click();
+  await expect.poll(series).toEqual([a, a, null, null]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(titles).toHaveCount(2);
+
+  // One click in the gap merges the two cards beside it.
+  const between = timeline.getByTestId("merge-between");
+  await expect(between).toHaveCount(1);
+  await between.click();
+  await expect(titles).toHaveText([/Series · 4 photos/]);
+  expect(await series()).toEqual([a, a, a, a]);
+  await expect(between).toHaveCount(0);
 
   // Back to the automatic grouping, for other tests.
   await call(request, "reset_series", { photo_id: a });
   await call(request, "reset_series", { photo_id: d });
   expect(await series()).toEqual([a, a, c, c]);
   await page.getByTestId("sort").selectOption("captured_desc");
+});
+
+test("shows the library in four views and remembers the last one", async ({
+  page,
+  request,
+}) => {
+  const DAY = "2007-10-10";
+  const at = (s: number) => new Date(`${DAY}T08:00:0${s}`);
+  await importFiles(
+    request,
+    Object.fromEntries(
+      [0, 1, 2, 3].map((i) => [
+        `views/${i}.JPG`,
+        { bytes: jpeg(9581 + i), time: at(i) },
+      ]),
+    ),
+  );
+  const day = { from: DAY, to: DAY, sort: "captured_asc" };
+  const photos = async () =>
+    (await call<Page>(request, "query_photos", day)).photos;
+  await expect
+    .poll(async () => new Set((await photos()).map((p) => p.series_id)).size, {
+      timeout: 60_000,
+    })
+    .toBe(1);
+  const third = (await photos())[2]!.id;
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const view = (name: string) => page.getByTestId(`view-${name}`);
+  const shown = (name: string) =>
+    expect(view(name)).toHaveAttribute("aria-pressed", "true");
+  await shown("photos");
+  await page.getByTestId("filter-from").fill(DAY);
+  await page.getByTestId("filter-to").fill(DAY);
+  const timeline = page.getByTestId("timeline");
+  const card = timeline.getByTestId("series-card");
+  await expect(timeline.locator("button.tile")).toHaveCount(4);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId("split-series")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("view-photos.png") });
+
+  // The current photo stays the current one in the other view.
+  await timeline.locator(`[data-photo-id="${third}"]`).click();
+  await view("series").click();
+  await expect(card).toHaveCount(1);
+  await expect(timeline.locator(`[data-photo-id="${third}"]`)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByTestId("split-series")).toBeEnabled();
+  // The bar's controls all fit the window.
+  const width = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(await width()).toBeLessThanOrEqual(0);
+
+  await page.reload();
+  await shown("series");
+  await expect(card.first()).toBeVisible();
+
+  // The keys: 1 to 4 with Ctrl or Cmd; without, they are star ratings.
+  await page.keyboard.press("ControlOrMeta+3");
+  await shown("calendar");
+  await expect(page.getByTestId("calendar")).toBeVisible();
+  await expect(timeline).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+4");
+  await expect(page.getByTestId("projects")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+1");
+  await shown("photos");
+  await expect(timeline.locator("button.tile").first()).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
 
 test("shows every photo of a stacked series from the loupe", async ({

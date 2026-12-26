@@ -7,12 +7,14 @@ use crate::embeddings::EmbeddingIndex;
 use crate::models::ModelState;
 use crate::people::PeopleService;
 use crate::ports::events::{AppEvent, EventSink};
+use crate::projects::ProjectService;
 use crate::series::SeriesService;
 
 /// Forwards events to the UI and starts follow-up work:
 ///
 /// - a photo was analyzed: recompute series and group faces into people
 ///   (both debounced), reload embeddings;
+/// - series were recomputed: suggest projects again (debounced);
 /// - a model was downloaded or removed: analyzers using it start or stop.
 ///
 /// Services are set after construction because they emit through this
@@ -22,6 +24,7 @@ pub struct EventHooks {
     pub analysis: OnceLock<Arc<AnalysisService>>,
     pub series: OnceLock<Arc<SeriesService>>,
     pub people: OnceLock<Arc<PeopleService>>,
+    pub projects: OnceLock<Arc<ProjectService>>,
     pub embeddings: OnceLock<Arc<EmbeddingIndex>>,
 }
 
@@ -32,6 +35,7 @@ impl EventHooks {
             analysis: OnceLock::new(),
             series: OnceLock::new(),
             people: OnceLock::new(),
+            projects: OnceLock::new(),
             embeddings: OnceLock::new(),
         }
     }
@@ -70,7 +74,12 @@ impl EventSink for EventHooks {
                     analysis.report();
                 }
             }
-            AppEvent::SeriesChanged(_)
+            AppEvent::SeriesChanged(_) => {
+                if let Some(projects) = self.projects.get() {
+                    projects.notify();
+                }
+            }
+            AppEvent::ProjectsChanged(_)
             | AppEvent::ModelProgress(_)
             | AppEvent::ExportProgress(_)
             | AppEvent::OriginalsProgress(_)

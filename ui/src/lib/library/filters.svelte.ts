@@ -268,9 +268,13 @@ export class Filters {
   }
 
   /** What a series shown in full was merged or split into is shown in full
-   * too; stacked series stay stacked. */
-  followExpanded(seriesIds: readonly number[]): void {
-    if (!seriesIds.some((id) => this.expanded.has(id))) return;
+   * too; stacked series stay stacked. `before`: the series these photos were
+   * in. */
+  followExpanded(
+    seriesIds: readonly number[],
+    before: readonly number[] = [],
+  ): void {
+    if (![...seriesIds, ...before].some((id) => this.expanded.has(id))) return;
     for (const id of seriesIds) this.expanded.add(id);
   }
 

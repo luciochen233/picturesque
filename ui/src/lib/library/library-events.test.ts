@@ -15,6 +15,7 @@ function follow() {
     },
     imported: vi.fn(),
     regrouped: vi.fn(),
+    projects: vi.fn(),
     progress: [{ handle: vi.fn() }],
   };
   const stop = followEvents(scope);
@@ -42,6 +43,14 @@ describe("followEvents", () => {
     const { scope, send } = follow();
     send({ type: "series_changed" } as AppEvent);
     expect(scope.regrouped).toHaveBeenCalledTimes(1);
+    expect(scope.projects).not.toHaveBeenCalled();
+  });
+
+  it("shows changed projects at once", () => {
+    const { scope, send } = follow();
+    send({ type: "projects_changed", projects: 2 });
+    expect(scope.projects).toHaveBeenCalledTimes(1);
+    expect(scope.regrouped).not.toHaveBeenCalled();
   });
 
   it("stops", () => {

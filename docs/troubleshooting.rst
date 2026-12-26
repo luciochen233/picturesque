@@ -94,9 +94,10 @@ Ratings do not show up in another program
    **Settings** (:ref:`reference-settings-sidecar-naming`).
 
 Series look wrong
-   Adjust the longest pause and similarity limit under **Settings →
-   Series**, or correct single photos with **S** (split before)
-   and **J** (join) (:doc:`/features/series`).
+   In the **Series** view, **Merge** joins two series and **Split** cuts one
+   right before the selected photo (keys **M** and **S**). To change how all
+   series are made, move the slider under **Settings → Series**
+   (:doc:`/features/series`).
 
 AI features
 -----------

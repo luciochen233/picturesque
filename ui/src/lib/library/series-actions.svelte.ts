@@ -64,9 +64,10 @@ export type CompareView = Exclude<PhotoView, "preview">;
 const QUERY_IDS = 1000;
 
 /**
- * The series keys: compare (`c`, Shift for the classic view), best (`b`), accept suggested rejects
- * (`a`), and split or join a series or pose (`s`, `j`). Each clears the
- * last error and note; the open comparison lives here too.
+ * The series keys: compare (`c`, Shift for the classic view), best (`b`),
+ * accept suggested rejects (`a`), and split or join a pose (Shift+S,
+ * Shift+J). Each clears the last error and note; the open comparison lives
+ * here too.
  */
 export class SeriesActions {
   error = $state<string | null>(null);
@@ -106,40 +107,33 @@ export class SeriesActions {
     }
   }
 
-  /** `s` / `j`: splits the series before the target photo, or joins it to
-   * the photo taken before it; again removes the correction. Shift works
-   * on the pose instead. */
-  correct(
-    edit: SeriesEditView,
-    level: SeriesLevelView = "group",
-  ): Promise<void> {
-    const work = this.applyCorrection(edit, level);
+  /** Shift+S and Shift+J: splits the pose before the target photo, or joins
+   * it to the pose of the photo taken before it; again removes the
+   * correction. */
+  correctPose(edit: SeriesEditView): Promise<void> {
+    const work = this.applyCorrection(edit);
     this.culling().during(work);
     return work;
   }
 
-  private async applyCorrection(
-    edit: SeriesEditView,
-    level: SeriesLevelView,
-  ): Promise<void> {
+  private async applyCorrection(edit: SeriesEditView): Promise<void> {
     const target = this.cursor.target();
     if (!target) return;
     const { photo, index } = target;
     this.error = null;
     this.note = null;
     // Poses exist for people and animals only.
-    if (level === "pose" && (photo.series_id === null || photo.pose === null)) {
+    if (photo.series_id === null || photo.pose === null) {
       this.error = t("library.posesOnly");
       return;
     }
     /** Sets the correction and shows its effect. */
     const apply = async (to: SeriesEditView | null) => {
-      await this.api.editSeries(photo.id, to, level);
+      await this.api.editSeries(photo.id, to, "pose");
       await this.list.refresh();
     };
     try {
-      const current = await this.api.photoSeries(photo.id);
-      const was = level === "pose" ? current.pose_edit : current.edit;
+      const { pose_edit: was } = await this.api.photoSeries(photo.id);
       const to = was === edit ? null : edit;
       await apply(to);
       this.culling().record({
@@ -345,16 +339,18 @@ export class SeriesActions {
     });
   }
 
-  /** Runs the series key `key`; false when it is not one. */
+  /** Runs the series key `key`; false when it is not one. (S and J without
+   * Shift are about whole series: `SeriesCut`.) */
   key(key: string, shift: boolean): boolean {
-    const level: SeriesLevelView = shift ? "pose" : "group";
     const actions: Partial<Record<string, () => Promise<void>>> = {
       a: () => this.acceptSuggestedRejects(),
       b: () => this.chooseBest(),
       c: () => this.openCompare(shift ? "classic" : "compare"),
-      s: () => this.correct("split", level),
-      j: () => this.correct("join", level),
     };
+    if (shift) {
+      actions.s = () => this.correctPose("split");
+      actions.j = () => this.correctPose("join");
+    }
     const action = actions[key.toLowerCase()];
     if (!action) return false;
     void action();

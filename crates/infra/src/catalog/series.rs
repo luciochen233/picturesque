@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDateTime;
+use chrono::{FixedOffset, NaiveDateTime};
 use picturesque_app::ports::catalog::{
     AnalyzerId, CatalogError, PhotoScore, SeriesPhoto, StoredSeries,
 };
@@ -40,7 +40,7 @@ impl SqliteCatalog {
         let mut stmt = conn
             .prepare(
                 "SELECT id, captured_local, gps_lat, gps_lon, iso, f_number,
-                        exposure_num, exposure_den, focal_length_mm
+                        exposure_num, exposure_den, focal_length_mm, captured_offset_s
                  FROM photo ORDER BY id",
             )
             .map_err(storage)?;
@@ -61,6 +61,9 @@ impl SqliteCatalog {
             Ok(SeriesPhoto {
                 id: PhotoId(row.get(0)?),
                 captured: local.and_then(|l| NaiveDateTime::parse_from_str(&l, TIME_FORMAT).ok()),
+                utc_offset: row
+                    .get::<_, Option<i32>>(9)?
+                    .and_then(FixedOffset::east_opt),
                 gps,
                 exposure: Exposure {
                     iso: row.get(4)?,

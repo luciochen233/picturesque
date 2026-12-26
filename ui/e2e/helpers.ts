@@ -24,6 +24,13 @@ export async function call<T>(
   return (await response.json()) as T;
 }
 
+/** Shows the library as series on cards, whatever view it is in. */
+export async function openSeriesView(page: Page): Promise<void> {
+  const button = page.getByTestId("view-series");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
 interface Job {
   source_path: string;
   stage: string;

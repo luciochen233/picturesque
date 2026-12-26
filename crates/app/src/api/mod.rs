@@ -69,7 +69,7 @@ mod setup;
 #[cfg(test)]
 mod tests;
 
-use commands::{ai, general, import, library, output};
+use commands::{ai, general, import, library, output, projects};
 use errors::*;
 pub use errors::{ApiError, ApiErrorCode};
 use setup::analysis_workers;
@@ -99,6 +99,8 @@ pub struct AppContext {
     pub model_store: Arc<dyn ModelStore>,
     /// Faces grouped into people (usually the catalog).
     pub people_store: Arc<dyn crate::ports::people::PeopleStore>,
+    /// Photos grouped into projects (usually the catalog).
+    pub project_store: Arc<dyn crate::ports::projects::ProjectStore>,
     /// Import sources, jobs and the pipeline log (usually the catalog).
     pub pipeline_store: Arc<dyn PipelineStore>,
     /// Change notifications for watched import folders.
@@ -154,6 +156,7 @@ pub struct Api {
     analysis: Arc<AnalysisService>,
     series: Arc<SeriesService>,
     people: Arc<PeopleService>,
+    projects: Arc<crate::projects::ProjectService>,
     ai: AiService,
     critic: Arc<crate::critic::CritiqueService>,
     background_critic: Arc<crate::critic::background::BackgroundCritic>,
@@ -242,6 +245,7 @@ impl Api {
         self.analysis.start(analysis_workers());
         self.series.start();
         self.people.start();
+        self.projects.start();
         self.pipeline.start();
         self.background_critic.start();
     }
@@ -255,6 +259,7 @@ impl Api {
         self.analysis.stop();
         self.series.stop();
         self.people.stop();
+        self.projects.stop();
         self.thumbnails.stop();
         self.background_critic.stop();
     }
@@ -307,6 +312,12 @@ impl Api {
     /// Groups faces into people now (tests and tools).
     pub fn regroup_people(&self) -> Result<usize, ApiError> {
         self.people.regroup().map_err(catalog_error)
+    }
+
+    /// Suggests projects again now (tests and tools); returns whether any
+    /// project changed.
+    pub fn refresh_projects(&self) -> Result<bool, ApiError> {
+        self.projects.refresh().map_err(catalog_error)
     }
 
     /// Runs all pending analysis on the calling thread (tests and tools).
@@ -435,9 +446,10 @@ impl Api {
     /// Runs `command` with JSON `args` and returns its JSON result.
     pub fn call(&self, command: &str, args: Value) -> Result<Value, ApiError> {
         type Group = fn(&Api, &str, Value) -> Result<Value, ApiError>;
-        let groups: [(&[&str], Group); 5] = [
+        let groups: [(&[&str], Group); 6] = [
             (general::COMMANDS, Api::general_command),
             (library::COMMANDS, Api::library_command),
+            (projects::COMMANDS, Api::projects_command),
             (import::COMMANDS, Api::import_command),
             (output::COMMANDS, Api::output_command),
             (ai::COMMANDS, Api::ai_command),

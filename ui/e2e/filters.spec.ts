@@ -102,8 +102,15 @@ test("shows the filtered photos right away after scrolling down", async ({
   await expect(timeline.locator("button.tile").first()).toBeVisible();
   // Scroll far down, past where the filtered result will end.
   await timeline.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  // The oldest day of the library, which other tests may have imported.
+  const { first_day: oldest } = await call<{ first_day: string }>(
+    request,
+    "photo_facets",
+    null,
+  );
+  expect(oldest <= days[0]!).toBe(true);
   await expect(
-    page.locator("[data-testid=day-header][data-day='1999-01-01']"),
+    page.locator(`[data-testid=day-header][data-day='${oldest}']`),
   ).toBeVisible();
 
   // The newest day only: the timeline gets much shorter.

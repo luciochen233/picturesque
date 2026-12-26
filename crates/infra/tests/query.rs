@@ -631,6 +631,11 @@ fn queries_over_ten_thousand_photos_are_fast() {
             sort: Some(PhotoSort::CapturedAsc),
             ..Default::default()
         },
+        // Every photo at its own time.
+        PhotoQuery {
+            flat: Some(true),
+            ..Default::default()
+        },
     ];
 
     // Best of three runs: shared CI machines pause processes at random.
@@ -672,6 +677,10 @@ fn queries_over_ten_thousand_photos_are_fast() {
         .unwrap();
     });
     assert!(facets.as_millis() < 100, "facets: {facets:?}");
+    let calendar = best(&|| {
+        c.calendar_days(&PhotoQuery::default()).unwrap();
+    });
+    assert!(calendar.as_millis() < 100, "calendar: {calendar:?}");
 }
 
 /// A leaf of `group` ranked in capture order, best first, unscored. The

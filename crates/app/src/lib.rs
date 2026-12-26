@@ -23,6 +23,7 @@ pub mod originals;
 pub mod people;
 pub mod pipeline;
 pub mod ports;
+pub mod projects;
 pub mod reject_delete;
 pub mod rejects;
 pub mod scan;

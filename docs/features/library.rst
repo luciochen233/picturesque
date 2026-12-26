@@ -4,7 +4,49 @@ Library
 The **Library** tab shows every imported photo as a timeline, newest
 first, grouped by the day it was taken. Each day starts with a header
 showing the date, the places photos were taken that day, and how many
-photos it has. Photos without a capture date come last, under *No date*.
+photos it has. A night that goes on past midnight stays on the day it began
+(:ref:`features-calendar-days`). Photos without a capture date come last,
+under *No date*.
+
+.. _features-library-views:
+
+Four views
+----------
+
+The switch at the start of the bar chooses how to look at the photos. The
+view is remembered the next time the app starts.
+
+.. list-table::
+   :header-rows: 1
+
+   * - View
+     - Shows
+     - Key
+   * - **Photos**
+     - Every photo in one even grid, in the order they were taken. This is
+       the view the app starts with.
+     - Ctrl+1
+   * - **Series**
+     - Every series on a card of its own (:ref:`features-library-cards`),
+       with **Merge** and **Split** (:ref:`features-library-regroup`).
+     - Ctrl+2
+   * - **Calendar**
+     - The days with photos; click one to open it (:doc:`/features/calendar`).
+     - Ctrl+3
+   * - **Projects**
+     - Photos of one shoot, event or trip together, whatever their series
+       (:doc:`/features/projects`).
+     - Ctrl+4
+
+On macOS the keys are ⌘1 to ⌘4. Without Ctrl or ⌘, the digits are star
+ratings.
+
+The filters and the search apply in every view. Changing between **Photos**
+and **Series** keeps the current photo and the selection, and scrolls to it.
+An opened day or project is a timeline like the others, with a bar above it:
+**Series in sections** shows its series on cards or puts all photos in one
+grid. **Esc**, with nothing selected, goes back to the calendar or to all
+projects.
 
 The timeline stays fast with tens of thousands of photos: its full height
 is known from the number of photos per day, only the rows on screen (and
@@ -15,8 +57,7 @@ copied.
 Tiles
 -----
 
-The photos of a :doc:`series </features/series>` sit together on a card of
-their own (:ref:`features-library-cards`). Each tile shows the whole photo
+Each tile shows the whole photo
 (never cropped), with:
 
 - **RAW** when the photo has a RAW file. For a RAW+JPEG pair the tile
@@ -36,8 +77,9 @@ Hover a tile for its file name, capture time, camera and place.
 Series cards
 ------------
 
-Every series with two or more photos in view starts on its own line and has
-a card around all of its photos, with clear space before the next one.
+In the **Series** view, and in an opened day or project with **Series in
+sections** on, every series with two or more photos in view starts on its own
+line and has a card around all of its photos, with clear space before the next one.
 Photos in no series flow on together between the cards. The header of a card
 shows:
 
@@ -48,31 +90,46 @@ shows:
   percentage and a word. *Very likely* is 80% or more, *Likely* 60% or more,
   and *Unsure* less (:ref:`features-series-likeliness`);
 - **Grouped by you** when you merged or split it;
-- **Compare** (:doc:`/features/compare`), **Split in two**, and **…** for
+- **Compare** (:doc:`/features/compare`), **Split**, and **…** for
   everything else.
 
 Click the header to select all photos of the series. Ctrl+click (⌘+click on
 macOS) adds or removes the series, and Shift+click selects up to it.
 
-Cards are shown when the timeline is sorted by capture time. For the other
-orders and for search results, the photos follow each other and those of a
-series are framed.
+Series are always in the order they were taken, newest or oldest first. For
+search results, the photos follow each other and those of a series are framed.
 
 .. _features-library-regroup:
 
 Merging and splitting series
 ----------------------------
 
-- **Merge:** select photos of two or more series, or single photos, and
-  press **M** or click **Merge into one series** above the timeline. The
-  whole series are merged, not only the selected photos.
-- **Split:** click **Split in two** in the header of a series. It is split
-  where its photos differ most.
+Wherever series are on cards, the bar has two buttons for this:
+
+- **Merge** (or **M**) makes one series of everything selected: whole
+  series, not only their selected photos, and single photos. Select photos
+  of two or more series first, for example with Ctrl+click on their headers.
+- **Split** (or **S**) cuts the series right before the current photo, the
+  one you clicked last: that photo starts the new series. While you point at
+  the button, a line in front of the photo shows where the cut will fall.
+  The **Split** button in the header of a card does the same for that series.
+
+A button that cannot be used says what to select first. There is nothing to
+split before the first photo of a series, and a stacked series has to be shown
+in full before it can be split.
+
+To join two series that follow each other, click **Merge** in the gap
+between their cards. It joins exactly those two, whatever is selected.
+
+The current photo stays the current one, so the next cut can follow right
+away. **J** is the opposite of **S**: it joins the series that starts with
+the current photo to the photo taken right before it. **S** and **J** also
+work on the photo in the loupe, and in the **Photos** view.
 
 **Right-click** a photo or the header of a series for these and more:
-compare, preview, split before this photo, merge with the previous or next
-series, make this the best photo, and back to automatic grouping. The arrow
-keys, Enter and Esc work in the menu.
+compare, preview, add to a project, split before this photo, merge with the
+previous or next series, make this the best photo, and back to automatic
+grouping. The arrow keys, Enter and Esc work in the menu.
 
 A message then says what happened and which photo is the best of each new
 series, with an **Undo** button. Undo and redo also cover merging and
@@ -86,8 +143,9 @@ Stacked series
 
 **Stack series** above the timeline shows only the best photo of each
 series, with the number of photos in the stack on its tile. Click that
-number to show all photos of the series on a card of its own, and **Stack**
-in the header of the card to put them away again.
+number to show all photos of the series, and again to put them away; on a
+card, **Stack** in its header does that too. Stacking works the same in every
+view.
 
 Nothing else takes a stack apart. In the loupe, **←** and **→** go from stack
 to stack, also after looking at the photos of one in a compare view or in the
@@ -120,7 +178,9 @@ Selecting photos
      - Clears the selection.
 
 With two or more photos selected, **Compare** (or **C**) shows them side
-by side (:doc:`/features/compare`).
+by side (:doc:`/features/compare`). **Add to project…** puts the selected
+photos into a project (:ref:`features-projects-add`); the header of a series
+and stacks stand for all photos of their series.
 
 The number of selected photos is shown above the timeline.
 
@@ -373,7 +433,8 @@ mid-cull.
 Sorting
 -------
 
-The menu above the timeline orders it:
+The menu above the timeline orders it. The **Series** view offers only the
+first two; another order chosen in **Photos** is there again when you go back.
 
 - **Newest first** (default) and **Oldest first** group photos by day.
 - **Recently imported** lists the latest imports first.

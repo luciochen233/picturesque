@@ -1,11 +1,14 @@
 //! SQLite implementation of the catalog ports (ADR-0004).
 
 mod analysis;
+mod days;
 mod groups;
 mod migrations;
+mod order;
 mod people;
 mod photos;
 mod pipeline;
+mod projects;
 mod query;
 mod readers;
 mod rejects;

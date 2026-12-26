@@ -19,6 +19,11 @@ export const CULLING_TOUR: TourStep[] = [
     text: "tour.photos.text",
   },
   {
+    target: "[data-testid=library-views]",
+    title: "tour.views.title",
+    text: "tour.views.text",
+  },
+  {
     target: "button.tile",
     title: "tour.decide.title",
     text: "tour.decide.text",

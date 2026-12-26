@@ -164,6 +164,35 @@ describe("computeLayout with series", () => {
     expect(layout.height).toBe(second!.top + second!.height + 28);
   });
 
+  it("knows which cards of a day follow each other directly", () => {
+    const layout = grouped(
+      [
+        run(1, 2),
+        run(3, 2),
+        run(null, 1),
+        run(6, 2),
+        run(8, 2, { day: "e" }),
+        run(10, 2, { day: "e" }),
+      ],
+      [
+        { value: "d", count: 7 },
+        { value: "e", count: 4 },
+      ],
+    );
+    expect(
+      cardsOf(layout.rows).map((c) => [
+        c.run.group.series_id,
+        c.above?.group.series_id ?? null,
+      ]),
+    ).toEqual([
+      [1, null],
+      [3, 1],
+      [6, null],
+      [8, null],
+      [10, 8],
+    ]);
+  });
+
   it("lets single photos and stacked covers share rows without a card", () => {
     const layout = grouped([
       run(null, 2),

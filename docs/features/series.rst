@@ -88,9 +88,8 @@ label naming its branch and pose ("People · Pose 1", "Scene"), and every
 photo shows its view angle (when the pose has several) and camera-settings
 tag. The loupe's information panel repeats it under *In series*.
 **Shift+S** and **Shift+J** split or join at the pose level (ignored
-on Other photos). **S** and **J** now act on the time-group frame:
-corrections saved before this change keep working as group corrections,
-but their meaning changes from a 30-second boundary to the wider group.
+on Other photos); the same key again removes that correction. **S** and
+**J** split and join the series itself (:ref:`features-series-correcting`).
 View and camera-settings levels take no corrections. Settings:
 :ref:`reference-settings-series`.
 
@@ -174,8 +173,7 @@ When the automatic grouping is wrong, change it yourself:
 
 - **Merge** series, single photos or both into one series. They need not be
   next to each other in time, and undated photos can be included.
-- **Split** a series in two, before a photo you choose or where its photos
-  differ most.
+- **Split** a series in two, before the photo that should start the new one.
 - **Back to automatic grouping** returns the photos of a series you made to
   the automatic grouping.
 
@@ -185,31 +183,28 @@ and after it are never joined across it, and the other series keep their
 boundaries. Its best photo is chosen like that of any series, and a best
 photo you chose before still wins. Each change can be undone exactly.
 
-You can also correct a single photo:
+In the Library, **Merge** and **Split** in the bar do this for the selection
+and the current photo, as do **M** and **S**; **J** joins the series that
+starts with the current photo to the photo taken before it
+(:ref:`features-library-regroup`).
 
-- **Split:** the photo starts a new series.
-- **Join:** the photo belongs to the series of the photo before it, even
-  if it was taken later or looks different.
-
-These corrections are saved per photo and applied every time series are
-recomputed. Removing one returns that photo to automatic grouping. On a
-photo of a series made by hand, split and join change that series instead.
-
-In the Library, select a photo and press **S** to split before it or
-**J** to join it to the photo taken before it; pressing the same key again
-removes the correction (:doc:`/reference/keyboard-shortcuts`).
+Earlier versions saved a softer correction for a single photo with **S** and
+**J**. Those corrections still count whenever series are recomputed; a series
+you merge or split now takes their place for its photos.
 
 Series in the grid
 ------------------
 
-In the Library timeline (sorted by capture time, the default):
+In the **Series** view of the Library (:ref:`features-library-views`), and in
+an opened day or project:
 
 - Series come in time order, by their start; inside a smart series, or one
   made by hand, the photos are in capture order. With a fixed pause they
   are ordered by the hierarchy: people, then animals, then everything else;
   within a subject by pose, view angle and camera settings, then by capture
   time. A series is therefore never split by the photos of another series,
-  and a pose's photos sit together.
+  and a pose's photos sit together. A series that goes on past midnight stays
+  whole, on the day it began (:ref:`features-calendar-days`).
 - Each series has a **card** of its own, on its own line, with its size, its
   likeliness and what you can do with it (:ref:`features-library-cards`).
   With a fixed pause, every sub-series inside it (a pose, a view, a set of
@@ -229,6 +224,8 @@ In the Library timeline (sorted by capture time, the default):
 - Photos much blurrier than the best, or nearly the same as it, can show
   a **Reject?** badge; press **A** to reject them all
   (:ref:`features-library-suggested-rejects`).
+- The **Photos** view shows the same photos in one grid, each at the time it
+  was taken, without cards.
 - **Stack series** (above the timeline) shows each series as its best
   photo, with a stack button giving the series' size. Click it to show
   all photos of that series; click the stack button (now without a

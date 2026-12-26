@@ -3,12 +3,13 @@
 //!
 //! Series are recomputed from scratch (capture times, perceptual hashes,
 //! CLIP embeddings, technical and aesthetic scores, faces, decisions, the
-//! user's edits, merges, splits and choices, settings), together with every photo's
-//! combined quality score, whenever an input changes: right away after an
-//! edit, a choice or a settings change, and debounced while analysis,
-//! imports and culling change data. With 10,000 photos a run takes
-//! milliseconds; when picks or rejects changed, the personal taste model
-//! is retrained first (`taste`), which takes up to about a second.
+//! user's edits, merges, splits and choices, settings), together with every
+//! photo's day (`days`) and combined quality score, whenever an input
+//! changes: right away after an edit, a choice or a settings change, and
+//! debounced while analysis, imports and culling change data. With 10,000
+//! photos a run takes milliseconds; when picks or rejects changed, the
+//! personal taste model is retrained first (`taste`), which takes up to
+//! about a second.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -281,6 +282,8 @@ pub struct SeriesService {
     prompts: Mutex<Option<Arc<Vec<Embedding>>>>,
     /// The last stored series and scores; also serializes recomputes.
     last: Mutex<Option<Stored>>,
+    /// The last stored days of the photos.
+    last_days: Mutex<Option<days::PhotoDays>>,
     /// The highest key given to a hand-made series; also serializes
     /// regrouping (`regroup`).
     newest_key: Mutex<i64>,
@@ -309,6 +312,7 @@ impl SeriesService {
             text: OnceLock::new(),
             prompts: Mutex::new(None),
             last: Mutex::new(None),
+            last_days: Mutex::new(None),
             newest_key: Mutex::new(0),
             notify: Mutex::new(None),
         }
@@ -370,9 +374,9 @@ impl SeriesService {
         &self.taste
     }
 
-    /// Recomputes series, their best photos and every photo's combined
-    /// quality score now. Stores them and sends `series_changed` only when
-    /// something changed. Returns the number of series.
+    /// Recomputes series, their best photos, and every photo's day and
+    /// combined quality score now. Stores them and sends `series_changed`
+    /// only when something changed. Returns the number of series.
     pub fn recompute(&self) -> Result<usize, CatalogError> {
         let mut last = self.last.lock().expect("series lock");
         let settings = self.settings.load_settings()?;
@@ -498,6 +502,7 @@ impl SeriesService {
             SeriesGrouping::Smart => build_smart(&facts, &edits, settings.series.smart()),
             SeriesGrouping::Pause => build_tree(&facts, &edits, settings.series.hierarchy()),
         };
+        let days = days::photo_days(&photos, &tree);
         let captured_at: HashMap<PhotoId, _> = photos.iter().map(|p| (p.id, p.captured)).collect();
 
         let scores: HashMap<PhotoId, TechnicalScores> = self
@@ -607,7 +612,8 @@ impl SeriesService {
         if scores_changed {
             self.catalog.replace_scores(&qualities)?;
         }
-        if series_changed || scores_changed {
+        let days_changed = self.store_days(days)?;
+        if series_changed || scores_changed || days_changed {
             self.events.emit(&AppEvent::SeriesChanged(SeriesStatus {
                 series: count,
                 photos: series.iter().map(|s| s.members.len()).sum(),
@@ -754,6 +760,7 @@ pub(crate) fn settle(rx: &Receiver<()>, quiet: Duration, max_wait: Duration) -> 
 }
 
 mod critique;
+mod days;
 mod regroup;
 mod suggest;
 

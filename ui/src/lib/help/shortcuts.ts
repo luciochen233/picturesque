@@ -51,6 +51,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     id: "Moving",
     title: "help.group.moving",
     items: [
+      { keys: ["Ctrl", "1–4"], action: "help.moving.views" },
       {
         keys: ["←", "→", "↑", "↓"],
         action: "help.moving.moveThroughThePhotos",

@@ -1,0 +1,116 @@
+ADR-0024: Days that Follow the Shoot
+====================================
+
+:Status: Accepted
+:Date: 2026-12-25
+
+Context
+-------
+
+The timeline, the date filters and the calendar all sort photos into days.
+A day by date alone cuts an evening in two: a party from 23:00 to 03:00
+is on two days, and a series over midnight belongs to neither. Until now the
+three did not even agree: the timeline counted a series by the date it
+starts on, the filters every photo by its own date.
+
+A date also depends on whose clock is read. Photos are taken in other time
+zones than the one the computer is in, and one library mixes many of them.
+
+Decision
+--------
+
+**Pictures' clocks only.** A photo's day comes from its own local capture
+time (``captured_local``). The computer's time zone is never used to turn a
+capture time into a day.
+
+**The rule.** Units (a series, or a photo in none) are walked in timeline
+order, by the local time of their first photo.
+
+- A unit is on the local date of its first photo.
+- When that is before 06:00, it stays with the day before if the photo taken
+  right before it belongs to that day and was taken at most 3 hours earlier.
+- A series is never divided, however long it is.
+- The pause is measured in real time when both photos know their UTC offset,
+  else on their clocks. Two photos 40 minutes apart on the clock and 8 hours
+  apart in reality are not one night.
+- "Right before" means the latest photo at or before the unit's start among
+  the units walked so far. A series merged by hand can reach days ahead; its
+  later photos do not count yet.
+- A day never goes backwards along the walk. Between series that overlap in
+  time the rule above could return to the day before after a unit has
+  started the next one, so the later day holds.
+- Undated photos have no day, unless they are in a dated series: they are
+  shown with it, on its day.
+
+The rule is a pure function, ``core::days::unit_days``.
+
+**Derived with the series.** ``SeriesService::recompute`` works the days out
+from the grouping it just made and stores them in ``photo_day`` (migration
+0029) when they changed; only the rows that differ are written.
+``series_changed`` is sent for a change of days alone too. The first run
+after an update fills the table for an existing library.
+
+**One expression everywhere.** ``DAY_SQL`` is a photo's day for
+``PhotoSummary.day``, the day sections, ``photo_groups``, the ``from`` and
+``to`` filters and ``calendar_days``. A photo without a row (imported a
+moment ago, or an existing library before the first run) is on the date its
+series starts on.
+
+**Lists go day by day.** Both orders by capture time sort by the day first,
+so the photos of a day are together even while a new photo's day is not
+worked out yet. Within the day come
+
+- the series, one after the other (the default), or
+- with ``PhotoQuery.flat``, every photo at its own capture time, then by id.
+
+Undated photos come last in both directions: those of a dated series at the
+end of its day, the others at the end of the list. Each order has its own
+cursor, which holds the day and continues only the order it came from.
+
+**The cover of a day** in the calendar is the photo with the highest combined
+score, a rejected one only when there is no other, and the first of equals.
+
+Alternatives Considered
+-----------------------
+
+- **A fixed cut, for example 04:00 for everyone.** Splits a party that ends
+  at 05:00 and moves photos of an early start (sunrise, a flight) to the
+  day before.
+- **Only series over midnight stay whole.** An evening is many short series;
+  all but one would still change the day at midnight.
+- **Working days out in SQL.** The rule depends on the day of the unit
+  before, for the whole library; every query would pay for it.
+- **Real time everywhere.** Many cameras record no offset, and people
+  remember the clock on the wall.
+
+Consequences
+------------
+
+Positive
+~~~~~~~~
+
+- An evening is one day in the timeline, the filters and the calendar, and
+  opening a day lists exactly the photos the calendar counted.
+- Moving the computer to another time zone changes nothing.
+
+Negative
+~~~~~~~~
+
+- A photo of 01:00 can be under the date before; its own time is still
+  shown with it.
+- Importing, deleting, merging or splitting photos of an evening can move
+  what follows it after midnight.
+- A photo just imported after midnight can be on its own date for a few
+  seconds.
+- A file that records no capture time at all gets its modification time, on
+  the computer's clock at import (:doc:`/features/import`): there is no
+  picture's time to follow.
+
+Validation
+----------
+
+``core`` tests cover the rule case by case and check with pseudo-random
+libraries that days never go backwards. ``app`` tests cover storing and
+reporting them. ``infra`` tests compare pages, day sections, facets, the
+calendar and the filter for every day, in both directions, flat and by
+series, on a real catalog.

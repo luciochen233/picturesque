@@ -1,7 +1,6 @@
 import type { DecisionView, PhotoSummary } from "../api";
 import { runOf, type GroupRun } from "./groups";
 import { neighbour, type Direction, type Layout } from "./layout";
-import { readonlySet } from "./readonly-set";
 import { nextToReview, type AdvanceApi } from "./series-advance";
 import { remapIndex, type ClickKeys, type Selection } from "./selection.svelte";
 
@@ -168,19 +167,6 @@ export class LibraryCursor {
       last = run.start + run.group.count - 1;
     }
     this.selection.clickRange(run.start, last, keys);
-  }
-
-  /** Selects the photos of a series, or of `photoIds` when the timeline
-   * does not show the series together. */
-  async selectSeries(
-    seriesId: number | null,
-    photoIds: readonly number[],
-  ): Promise<void> {
-    const run = runOf(this.list.runs ?? null, seriesId);
-    if (run) return this.selectRun(run);
-    const ids = readonlySet(photoIds);
-    const found = this.list.photos.flatMap((p, i) => (ids.has(p.id) ? i : []));
-    if (found.length > 0) this.selection.set(found);
   }
 
   /** Opens the photo at `index` in the loupe, or one from `inside` the

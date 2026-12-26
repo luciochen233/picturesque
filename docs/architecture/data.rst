@@ -46,9 +46,12 @@ task that introduces them. The rest is in the schema today
      PHOTO ||--o| EMBEDDING : has
      PHOTO ||--o| SERIES_MEMBER : "member of"
      PHOTO ||--o| SERIES_EDIT : "corrected by"
+     PHOTO ||--o| PHOTO_DAY : "belongs to"
      PHOTO ||--o| DECISION : has
      PHOTO ||--o{ PERSON_FACE : "shows"
      PERSON ||--|{ PERSON_FACE : "is"
+     PROJECT ||--o{ PROJECT_PHOTO : "has"
+     PHOTO ||--o{ PROJECT_PHOTO : "in"
      IMPORT_SOURCE ||--o{ IMPORT_JOB : "photos found"
      IMPORT_JOB }o--o| PHOTO : "becomes"
 
@@ -105,6 +108,15 @@ task that introduces them. The rest is in the schema today
    with the same ``group_key`` are one series, whatever the automatic
    grouping says. Kept when series are recomputed.
 
+``photo_day``
+   The day each photo belongs to (``YYYY-MM-DD``), derived with the series
+   (:doc:`ADR-0024 </architecture/decisions/0024-days>`): the local date its
+   series starts on, or the day before when the shooting went on after
+   midnight. The timeline, the date filters and the calendar all use it.
+   Undated photos have no row, unless they are in a dated series. Until the
+   next run of the series, a new photo has no row either and counts by the
+   date of its series.
+
 ``person`` / ``person_face`` / ``person_scan``
    People across the library
    (:doc:`ADR-0021 </architecture/decisions/0021-library-wide-people>`,
@@ -125,6 +137,19 @@ task that introduces them. The rest is in the schema today
    ``height``; primary key photo and box; rows cascade with the photo and
    the person). A pin holds a face box so it survives a regroup or a new
    faces analysis.
+
+``project`` / ``project_photo``
+   Photos that belong together beyond one series, such as a shoot or a trip
+   (:doc:`ADR-0025 </architecture/decisions/0025-projects>`, migration
+   0029). A photo can be in any number of projects. ``project.name`` is NULL
+   until the user names it. ``kept`` is 0 for a suggestion, which follows
+   the photos, and 1 once the user made, named, kept or changed the project.
+   ``dismissed`` marks a deleted project: hidden, remembered so that it is
+   not suggested again, and brought back by undo. ``project_photo.kind``
+   says why a photo is there: ``guess`` (from time and place), ``added`` by
+   the user, or ``removed`` by the user, which means it is *not* in the
+   project and is not guessed into it again. Rows go with their photo; a
+   project never holds or deletes files.
 
 ``decision``
    Pick, reject or unflagged; star rating; timestamp of the
@@ -277,19 +302,29 @@ how many have run. Each migration runs in its own transaction.
        deleted with its photo) and ``series_member.likeliness`` /
        ``edited``
        (:doc:`ADR-0023 </architecture/decisions/0023-smart-series>`)
+   * - 29
+     - ``0029_days_and_projects.sql``
+     - ``photo_day`` (``photo_id`` primary key, ``day``; deleted with its
+       photo) with an index on ``day``
+       (:doc:`ADR-0024 </architecture/decisions/0024-days>`), ``project``
+       (``name``, ``kept``, ``dismissed``, ``created_at``) and
+       ``project_photo`` (primary key project and photo, ``kind``; deleted
+       with either) (:doc:`ADR-0025 </architecture/decisions/0025-projects>`)
 
 Conventions:
 
 - Capture time is stored as local ISO 8601 text (``captured_local``),
   which sorts chronologically, plus the UTC offset in seconds when known.
+  It is never converted to the computer's time zone.
 - Asset paths are relative to the Clean library root and always use
   ``/``, so a library on an external drive reads the same on every
   operating system.
 - A photo without a ``decision`` row is unflagged and unrated; queries
   use ``LEFT JOIN`` with defaults.
-- Browsing queries page with keyset cursors on
-  ``(captured_local, id)``; over 10,000 photos a filtered page takes well
-  under 50 ms (tested).
+- Browsing queries page with keyset cursors on the sort's own keys (by
+  capture time: the day, then the series' start and the photo's place in it,
+  or ``captured_local`` and ``id`` when ``flat``); over 10,000 photos a
+  filtered page takes well under 50 ms (tested).
 - A unique partial index on ``asset.hash`` (excluding sidecars) enforces
   that each RAW or image content is catalogued once.
 

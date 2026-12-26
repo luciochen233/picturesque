@@ -43,7 +43,9 @@ impl WorkTracker {
             AppEvent::OriginalsProgress(s) => latest.originals = Some(s.clone()),
             AppEvent::RejectDeleteProgress(s) => latest.reject_delete = Some(s.clone()),
             AppEvent::ModelProgress(m) => latest.model(m),
-            AppEvent::SeriesChanged(_) | AppEvent::SidecarProgress(_) => {}
+            AppEvent::SeriesChanged(_)
+            | AppEvent::ProjectsChanged(_)
+            | AppEvent::SidecarProgress(_) => {}
         }
     }
 

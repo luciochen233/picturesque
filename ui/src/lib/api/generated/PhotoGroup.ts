@@ -3,7 +3,8 @@
 /**
  * Consecutive photos of the timeline that belong together: the photos of
  * one series, or a run of photos in no series. Returned by `photo_groups`
- * in the order of `query_photos`; only for sorts by capture time.
+ * in the order of `query_photos`; only for sorts by capture time without
+ * `flat`.
  */
 export type PhotoGroup = { 
 /**

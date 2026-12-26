@@ -53,12 +53,19 @@ to every selected photo.
 Timeline
 --------
 
+In the calendar and among the projects, before one is opened, only Ctrl+1 to
+Ctrl+4, undo, redo and / work, besides the calendar's own keys
+(:ref:`features-calendar`).
+
 .. list-table::
    :header-rows: 1
    :widths: 30 70
 
    * - Key
      - Action
+   * - Ctrl+1 – Ctrl+4
+     - Show Photos, Series, Calendar or Projects
+       (:ref:`features-library-views`)
    * - ← → ↑ ↓
      - Move to the neighbouring photo. Up and down keep the column, across
        day headers.
@@ -74,23 +81,25 @@ Timeline
    * - Enter
      - Open the selected photo in the loupe
    * - Esc
-     - Clear the selection
+     - Clear the selection; with nothing selected, go back from an opened
+       day or project
    * - /
      - Search photos by description (:ref:`features-ai-search`)
    * - C
      - Compare the selected photos, or the selected photo's series
        (:ref:`features-compare`)
    * - M
-     - Merge the selected series and photos into one series
+     - Merge everything selected into one series, like the **Merge** button
        (:ref:`features-library-regroup`)
    * - S
-     - Split the series before the selected photo; again to undo
+     - Split the series before the current photo, like the **Split** button;
+       also in the loupe
    * - J
-     - Join the selected photo to the series of the photo taken before it;
-       again to undo
+     - Join the series that starts with the current photo to the photo taken
+       before it: the opposite of S; also in the loupe
    * - Shift+S, Shift+J
-     - Split or join at the pose level; ignored on photos without a pose
-       (:ref:`features-series-hierarchy`)
+     - Split or join at the pose level; again to undo. Ignored on photos
+       without a pose (:ref:`features-series-hierarchy`)
    * - Right-click, or the menu key
      - Everything that can be done with the photo or its series. In the
        menu, ↑ ↓ move, Enter chooses and Esc closes.
@@ -103,7 +112,8 @@ R switches between the RAW and the JPEG of a pair, V shows the best photo of
 the series beside this one (and hides it again), Space and Esc
 close; the culling keys above apply to the photo shown, and with
 **Auto-advance** on every decision moves to the next undecided photo of
-the same series (best first), then to the next series. See
+the same series (best first), then to the next series. S and J split and join
+the series of the photo shown. See
 :ref:`features-library-loupe`.
 
 Compare

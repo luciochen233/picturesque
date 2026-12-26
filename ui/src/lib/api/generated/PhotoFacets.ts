@@ -9,7 +9,7 @@ import type { PlaceFacet } from "./PlaceFacet";
  */
 export type PhotoFacets = { total: number, first_day: string | null, last_day: string | null, 
 /**
- * Days with photos, newest first.
+ * Days with photos (`PhotoSummary::day`), newest first.
  */
 days: Array<Counted<string>>, cameras: Array<Counted<CameraFacet>>, lenses: Array<Counted<string>>, places: Array<Counted<PlaceFacet>>, flags: Array<FlagCount>, 
 /**

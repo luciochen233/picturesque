@@ -361,6 +361,11 @@ fn requests_that_make_no_sense_are_errors_and_change_nothing() {
             json!({ "filter": { "sort": "quality_desc" } }),
             ApiErrorCode::InvalidArguments,
         ),
+        (
+            "photo_groups",
+            json!({ "filter": { "sort": "captured_asc", "flat": true } }),
+            ApiErrorCode::InvalidArguments,
+        ),
     ];
     for (command, args, code) in cases {
         let err = api.call(command, args.clone()).unwrap_err();

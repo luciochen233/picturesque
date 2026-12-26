@@ -66,6 +66,11 @@ impl Api {
             Arc::clone(&ctx.catalog),
         ));
         let _ = events.people.set(Arc::clone(&people));
+        let projects = Arc::new(crate::projects::ProjectService::new(
+            Arc::clone(&ctx.project_store),
+            Arc::clone(&events) as Arc<dyn EventSink>,
+        ));
+        let _ = events.projects.set(Arc::clone(&projects));
         let embeddings = Arc::new(EmbeddingIndex::new(Arc::clone(&ctx.catalog)));
         let _ = events.embeddings.set(Arc::clone(&embeddings));
         let pipeline = Arc::new(ImportPipeline::new(PipelineDeps {
@@ -176,6 +181,7 @@ impl Api {
             analysis,
             series,
             people,
+            projects,
             models,
             embeddings,
         })

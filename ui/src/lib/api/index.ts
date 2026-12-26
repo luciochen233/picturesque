@@ -44,6 +44,10 @@ import type { SeriesEditView } from "./generated/SeriesEditView";
 import type { SeriesLevelView } from "./generated/SeriesLevelView";
 import type { SeriesView } from "./generated/SeriesView";
 import type { PhotoGroup } from "./generated/PhotoGroup";
+import type { CalendarDay } from "./generated/CalendarDay";
+import type { ProjectView } from "./generated/ProjectView";
+import type { ProjectChange } from "./generated/ProjectChange";
+import type { ProjectMembership } from "./generated/ProjectMembership";
 import type { RegroupResult } from "./generated/RegroupResult";
 import type { SeriesAssignment } from "./generated/SeriesAssignment";
 import type { Settings } from "./generated/Settings";
@@ -116,6 +120,10 @@ export type { SubjectView } from "./generated/SubjectView";
 export type { SeriesView } from "./generated/SeriesView";
 export type { SeriesGrouping } from "./generated/SeriesGrouping";
 export type { PhotoGroup } from "./generated/PhotoGroup";
+export type { CalendarDay } from "./generated/CalendarDay";
+export type { ProjectView } from "./generated/ProjectView";
+export type { ProjectChange } from "./generated/ProjectChange";
+export type { ProjectMembership } from "./generated/ProjectMembership";
 export type { RegroupResult } from "./generated/RegroupResult";
 export type { RegroupedSeries } from "./generated/RegroupedSeries";
 export type { SeriesAssignment } from "./generated/SeriesAssignment";
@@ -492,6 +500,96 @@ export function photoGroups(filter?: PhotoQuery): Promise<PhotoGroup[]> {
     "photo_groups",
     filter ? { filter } : undefined,
   );
+}
+
+/** Days with photos matching `filter`, newest first, each with its best
+ * photo. A shoot that goes on after midnight stays with the day it began. */
+export function calendarDays(filter?: PhotoQuery): Promise<CalendarDay[]> {
+  return transport.call<CalendarDay[]>(
+    "calendar_days",
+    filter ? { filter } : undefined,
+  );
+}
+
+/** Projects (the user's and the suggested ones), newest first, with their
+ * photos matching `filter`; also those where none matches. */
+export function projects(filter?: PhotoQuery): Promise<ProjectView[]> {
+  return transport.call<ProjectView[]>(
+    "projects",
+    filter ? { filter } : undefined,
+  );
+}
+
+/** Makes a project of these photos; with `wholeSeries`, of their series. */
+export function createProject(
+  name: string | null,
+  photoIds: number[],
+  wholeSeries = false,
+): Promise<ProjectView> {
+  return transport.call<ProjectView>("create_project", {
+    name,
+    photo_ids: photoIds,
+    whole_series: wholeSeries,
+  });
+}
+
+/** Names a project (`null` or blank clears the name) and keeps it. */
+export function renameProject(
+  id: number,
+  name: string | null,
+): Promise<ProjectView> {
+  return transport.call<ProjectView>("rename_project", { id, name });
+}
+
+/** Keeps a suggested project: it is the user's from now on. */
+export function keepProject(id: number): Promise<ProjectView> {
+  return transport.call<ProjectView>("keep_project", { id });
+}
+
+/** Deletes a project, never its photos; `restoreProject` undoes it. A
+ * deleted suggestion is not suggested again. */
+export function deleteProject(id: number): Promise<void> {
+  return transport.call<void>("delete_project", { id });
+}
+
+/** Brings a deleted project back as it was. */
+export function restoreProject(id: number): Promise<ProjectView> {
+  return transport.call<ProjectView>("restore_project", { id });
+}
+
+/** Adds photos to a project; with `wholeSeries`, their whole series. */
+export function addToProject(
+  id: number,
+  photoIds: number[],
+  wholeSeries = false,
+): Promise<ProjectChange> {
+  return transport.call<ProjectChange>("add_to_project", {
+    id,
+    photo_ids: photoIds,
+    whole_series: wholeSeries,
+  });
+}
+
+/** Takes photos out of a project; they stay in the library. */
+export function removeFromProject(
+  id: number,
+  photoIds: number[],
+  wholeSeries = false,
+): Promise<ProjectChange> {
+  return transport.call<ProjectChange>("remove_from_project", {
+    id,
+    photo_ids: photoIds,
+    whole_series: wholeSeries,
+  });
+}
+
+/** The projects these photos are in, and how many of them each has. */
+export function photoProjects(
+  photoIds: number[],
+): Promise<ProjectMembership[]> {
+  return transport.call<ProjectMembership[]>("photo_projects", {
+    photo_ids: photoIds,
+  });
 }
 
 /** Makes one series of the series (and single photos) of these photos. */

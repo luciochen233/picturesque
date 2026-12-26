@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeLibrary } from "./fake-library";
 import { Selection } from "./selection.svelte";
+import type { SeriesCut } from "./series-cut.svelte";
 import { LibraryStore } from "./store.svelte";
 import Timeline from "./Timeline.svelte";
 
@@ -31,12 +32,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function show(sizes: number[], props = {}) {
+/** Where a split would cut: nowhere, unless told. */
+const cutAt = (line: number | null) =>
+  ({ line, blocked: () => null }) as unknown as SeriesCut;
+
+async function show(sizes: number[], props = {}, filter = {}) {
   const library = new FakeLibrary(sizes);
   const store = new LibraryStore(library.api);
   const selection = new Selection();
-  await store.setFilter({});
-  render(Timeline, { store, selection, ...props });
+  await store.setFilter(filter);
+  const { component } = render(Timeline, {
+    store,
+    selection,
+    cut: cutAt(null),
+    ...props,
+  });
   await tick();
   const viewport = screen.getByTestId("timeline");
   const scrollTo = async (top: number) => {
@@ -45,7 +55,7 @@ async function show(sizes: number[], props = {}) {
     await new Promise(requestAnimationFrame);
     await tick();
   };
-  return { library, store, selection, viewport, scrollTo };
+  return { library, store, selection, viewport, scrollTo, component };
 }
 
 describe("Timeline", () => {
@@ -67,7 +77,11 @@ describe("Timeline", () => {
     library.api.photoGroups = () => Promise.reject(new Error("busy"));
     const store = new LibraryStore(library.api);
     await store.setFilter({});
-    render(Timeline, { store, selection: new Selection() });
+    render(Timeline, {
+      store,
+      selection: new Selection(),
+      cut: cutAt(null),
+    });
     await tick();
     expect(document.querySelectorAll("button.tile")).toHaveLength(4);
     expect(screen.queryByTestId("series-card")).toBeNull();
@@ -124,5 +138,68 @@ describe("Timeline", () => {
       await fireEvent.contextMenu(screen.getByTestId("day-header"), at),
     ).toBe(false);
     expect(onmenu).not.toHaveBeenCalled();
+  });
+
+  it("puts all photos in one even grid when series are not shown", async () => {
+    await show([3, 2, 1], { grouped: false }, { flat: true });
+    const rows = [...document.querySelectorAll<HTMLElement>(".row")];
+    expect(document.querySelectorAll("button.tile")).toHaveLength(6);
+    for (const id of ["series-card", "group-header", "series-frame"])
+      expect(screen.queryByTestId(id)).toBeNull();
+    // The same step from row to row, whatever series they are in.
+    const tops = rows.map((r) => parseFloat(r.style.top));
+    const steps = tops.slice(1).map((top, i) => Math.round(top - tops[i]!));
+    expect(new Set(steps).size).toBe(1);
+  });
+
+  it("offers to merge neighbouring cards, in the gap between them", async () => {
+    const onmerge = vi.fn();
+    await show([2, 2, 1, 2], { onmerge });
+    const button = screen.getByTestId("merge-between");
+    const [first, second] = screen.getAllByTestId("series-card");
+    const px = (e: HTMLElement, key: "top" | "height") =>
+      parseFloat(e.style[key]);
+    // From the end of the first card to the start of the second.
+    const gap = button.parentElement!;
+    const header = gap.parentElement!;
+    const top = px(header, "top") + px(gap, "top");
+    expect(top).toBeCloseTo(px(first!, "top") + px(first!, "height"));
+    expect(top + px(gap, "height")).toBeCloseTo(px(second!, "top"));
+    expect(button).toHaveAccessibleName("Merge these two series");
+    await fireEvent.click(button);
+    expect(onmerge).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
+  it("draws the line of a coming cut in front of its photo", async () => {
+    await show([4], { cut: cutAt(2) });
+    const line = screen.getByTestId("cut-line");
+    expect(line.parentElement).toContainElement(
+      document.querySelector('[data-photo-id="3"]'),
+    );
+    // In the gap: no photo is covered, and none moves.
+    const left = parseFloat(line.style.left);
+    expect(left).toBeLessThan(0);
+    expect(left + parseFloat(line.style.width)).toBeLessThan(0);
+  });
+
+  it("scrolls to a photo without selecting it", async () => {
+    const { component, selection, viewport } = await show([1, 60]);
+    component.scrollTo(30);
+    await tick();
+    expect(viewport.scrollTop).toBeGreaterThan(SCREEN);
+    expect(selection.focus).toBeNull();
+  });
+
+  it("heads each day with its own date, whatever zone this computer is in", async () => {
+    vi.stubEnv("TZ", "Pacific/Apia");
+    const library = new FakeLibrary([1], { days: ["2011-12-30"] });
+    const store = new LibraryStore(library.api);
+    await store.setFilter({});
+    render(Timeline, { store, selection: new Selection(), cut: cutAt(null) });
+    await tick();
+    expect(screen.getByTestId("day-header")).toHaveTextContent(
+      "Fri, December 30, 2011",
+    );
+    vi.unstubAllEnvs();
   });
 });

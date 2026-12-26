@@ -14,6 +14,7 @@ pub mod people;
 pub mod pipeline;
 pub mod pixels;
 pub mod power;
+pub mod projects;
 pub mod settings;
 pub mod sidecars;
 pub mod watcher;

@@ -8,6 +8,8 @@
     likelinessLevel,
     likelinessWord,
   } from "./group-label";
+  import type { SeriesCut } from "./series-cut.svelte";
+  import SplitButton from "./SplitButton.svelte";
 
   /** The header of a series' card: what it is, how surely its photos
    * belong together, and what can be done with it. */
@@ -20,7 +22,8 @@
     /** Selects its photos (a click anywhere on the header). */
     onselect: (e: MouseEvent) => void;
     oncompare: () => void;
-    onsplit: () => void;
+    /** Splits the series before the current photo, when that is in it. */
+    cut: SeriesCut;
     /** Opens the series' menu at a point of the window. */
     onmenu: (at: { x: number; y: number }) => void;
     /** Shows the stacked photos, or stacks them again. */
@@ -35,7 +38,7 @@
     narrow = false,
     onselect,
     oncompare,
-    onsplit,
+    cut,
     onmenu,
     onstack,
     expanded = false,
@@ -128,13 +131,12 @@
       data-testid="group-compare"
       ><Icon name="squares-2x2" />{#if !narrow}{t("group.compare")}{/if}</button
     >
-    <button
-      onclick={onsplit}
-      title={t("group.splitTitle")}
-      aria-label={t("group.split")}
-      data-testid="group-split"
-      ><Icon name="scissors" />{#if !narrow}{t("group.split")}{/if}</button
-    >
+    <SplitButton
+      {cut}
+      seriesId={group.series_id}
+      {narrow}
+      testid="group-split"
+    />
     <button
       onclick={more}
       title={t("group.more")}
@@ -283,20 +285,20 @@
     gap: 0.35rem;
     margin-left: auto;
     padding-left: var(--space);
+    --action-height: 1.75rem;
+    --action-padding: 0.1rem 0.6rem;
+    --action-font: 0.82rem;
+    --icon-size: 1rem;
   }
 
-  .actions button {
-    height: 1.75rem;
-    padding: 0.1rem 0.6rem;
-    font-size: 0.82rem;
-    --icon-size: 1rem;
+  .actions > button {
+    height: var(--action-height);
+    padding: var(--action-padding);
+    font-size: var(--action-font);
   }
 
   .narrow .actions {
     gap: 0.25rem;
-  }
-
-  .narrow .actions button {
-    padding: 0.1rem 0.4rem;
+    --action-padding: 0.1rem 0.4rem;
   }
 </style>

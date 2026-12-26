@@ -12,6 +12,7 @@ import {
 import type { Step } from "./culling.svelte";
 import { runAt, type GroupRun } from "./groups";
 import type { LibraryCursor } from "./library-cursor.svelte";
+import { readonlySet } from "./readonly-set";
 import type { Selection } from "./selection.svelte";
 
 /** Backend calls merging and splitting need (injectable for tests). */
@@ -28,6 +29,8 @@ export interface RegroupList {
   readonly photos: PhotoSummary[];
   readonly total: number;
   readonly runs?: readonly GroupRun[] | null;
+  /** The order by capture time; `null` for other orders. */
+  readonly timeOrder?: "ascending" | "descending" | null;
   ensureLoaded(index: number): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -46,14 +49,26 @@ type Describe = (
   best: (s: RegroupedSeries) => string,
 ) => string | null;
 
+/** The timeline when a change began. */
+interface Before {
+  photos: readonly PhotoSummary[];
+  /** The current photo: the one in the loupe, or the focused one. */
+  photoId: number | undefined;
+  /** `Selection.edits`, to tell whether the user moved on since. */
+  edits: number;
+}
+
 /**
- * Merges and splits series, says what happened, and shows the result:
- * the new series are selected in the timeline. Each is one undoable step.
+ * Merges and splits series, and says what happened. The current photo stays
+ * the current one, so that the next change can follow right away. Each is
+ * one undoable step.
  */
 export class Regroup {
   error = $state<string | null>(null);
   /** What the last merge or split did, until something else is done. */
   notice = $state<string | null>(null);
+  /** Why a key did nothing, about the photos that were current then. */
+  private told = $state.raw<{ hint: string; about: unknown[] } | null>(null);
   /** Whether a change is under way: half a second in a large library. */
   working = $state(false);
   /** The undo or redo under way; never rejects. */
@@ -66,8 +81,33 @@ export class Regroup {
     private readonly cursor: LibraryCursor,
     private readonly history: () => History,
     /** Shows these series in full where series are stacked. */
-    private readonly expand: (seriesIds: number[]) => void = () => {},
+    private readonly expand: (
+      seriesIds: number[],
+      before: number[],
+    ) => void = () => {},
+    /** Goes to a photo, or to the stack it is in now. */
+    private readonly goTo: (photoId: number) => Promise<void> = async () => {},
   ) {}
+
+  /** What a key could not do and what it needs, until other photos are
+   * current. */
+  readonly hint: string | null = $derived.by(() => {
+    const { told } = this;
+    if (!told) return null;
+    const now = this.about();
+    return told.about.every((a, i) => a === now[i]) ? told.hint : null;
+  });
+
+  /** What a hint is about: the selection and the photo in the loupe. */
+  private about(): unknown[] {
+    const { selection, cursor } = this;
+    return [
+      selection.selected,
+      selection.focus,
+      cursor.loupe,
+      cursor.inside?.id,
+    ];
+  }
 
   /** Whether the selection touches two series or more (a photo in none
    * counts as one), so that merging it changes something. */
@@ -94,11 +134,23 @@ export class Regroup {
   dismiss(): void {
     this.notice = null;
     this.error = null;
+    this.told = null;
   }
 
-  /** `m`: makes one series of everything selected. */
+  /** Whether something is said that `dismiss` takes away. */
+  get said(): boolean {
+    return (this.notice ?? this.error ?? this.hint) !== null;
+  }
+
+  /** Says why a key did nothing. */
+  explain(hint: string): void {
+    this.dismiss();
+    this.told = { hint, about: this.about() };
+  }
+
+  /** The Merge button and `m`: makes one series of everything selected. */
   async mergeSelected(): Promise<void> {
-    if (!this.mergeable) return;
+    if (!this.mergeable) return this.explain(t("group.mergeNeeds"));
     const targets = await this.cursor.loadedTargets();
     if (!targets) {
       this.error = t("library.selectionChanged");
@@ -135,6 +187,30 @@ export class Regroup {
     return other?.group.series_id == null ? undefined : other;
   }
 
+  /** `j`: joins the series that starts with a photo (or a photo in no
+   * series) to the photo taken right before it: the opposite of a split
+   * before that photo. It is at `index`, itself or in its stack; `whole`:
+   * it stands for its series. */
+  async join(photo: PhotoSummary, index: number, whole = false): Promise<void> {
+    const { total, runs, timeOrder } = this.list;
+    if (!timeOrder) return this.explain(t("group.join.order"));
+    if (photo.series_id !== null && photo.series_id !== photo.id && !whole)
+      return this.explain(t("group.join.already"));
+    const run =
+      photo.series_id === null ? undefined : runAt(runs ?? null, index);
+    const before =
+      timeOrder === "ascending"
+        ? (run?.start ?? index) - 1
+        : run
+          ? run.start + run.group.count
+          : index + 1;
+    if (before < 0 || before >= total)
+      return this.explain(t("group.join.none"));
+    await this.list.ensureLoaded(before);
+    const other = this.list.photos[before]?.id;
+    if (other !== undefined) await this.merge([other, photo.id]);
+  }
+
   private merge(photoIds: number[]): Promise<void> {
     return this.change(
       () => this.api.mergeSeries(photoIds),
@@ -148,11 +224,11 @@ export class Regroup {
     );
   }
 
-  /** Breaks a photo's series in two: before the photo `before`, or where
-   * the photos differ most. */
-  split(photoId: number, before: number | null = null): Promise<void> {
+  /** Breaks a photo's series in two right before that photo, which starts
+   * the new series. */
+  split(photoId: number): Promise<void> {
     return this.change(
-      () => this.api.splitSeries(photoId, before),
+      () => this.api.splitSeries(photoId, photoId),
       ([first, second], best) => {
         const part = (s: RegroupedSeries) =>
           s.photo_ids.length === 1
@@ -196,6 +272,7 @@ export class Regroup {
     describe: Describe,
   ): Promise<void> {
     this.working = true;
+    const before = this.now();
     try {
       const result = await act();
       // Nothing changed (a series that was never merged or split).
@@ -204,7 +281,7 @@ export class Regroup {
         undo: () => this.assign(result.before),
         redo: () => this.assign(result.after),
       });
-      await this.show(result.series);
+      await this.show(result, before);
       const names = await this.bestNames(result.series);
       this.notice = describe(
         result.series,
@@ -230,25 +307,41 @@ export class Regroup {
   private async reassign(assignments: SeriesAssignment[]): Promise<void> {
     this.dismiss();
     this.working = true;
+    const before = this.now();
     try {
-      const { series } = await this.api.assignSeries(assignments);
-      await this.show(series);
+      await this.show(await this.api.assignSeries(assignments), before);
     } finally {
       this.working = false;
     }
   }
 
-  /** Shows the new series and selects the first (in capture order). */
-  private async show(series: RegroupedSeries[]): Promise<void> {
-    this.expand(
-      series.map((s) => s.series_id).filter((id): id is number => id !== null),
-    );
-    // Expanding changes the filter, which reloads the timeline and drops
-    // the selection: let that start before the refresh that replaces it.
+  private now(): Before {
+    const { cursor, selection, list } = this;
+    const { photos } = list;
+    const { edits } = selection;
+    const photo =
+      cursor.inside ?? photos[cursor.loupe ?? selection.focus ?? -1];
+    return { photos, photoId: photo?.id, edits };
+  }
+
+  /** Shows the new series. The selection follows its photos, but not into
+   * a stack: the current photo can be behind another one now. */
+  private async show(result: RegroupResult, before: Before): Promise<void> {
+    const inSeries = (id: number | null): id is number => id !== null;
+    const changed = readonlySet(result.before.map((p) => p.photo_id));
+    const were = before.photos
+      .filter((p) => changed.has(p.id))
+      .map((p) => p.series_id);
+    this.expand(result.series.map((s) => s.series_id).filter(inSeries), [
+      ...readonlySet(were.filter(inSeries)),
+    ]);
+    // Expanding changes the filter, which reloads the timeline: let that
+    // start before the refresh that replaces it.
     await tick();
     await this.list.refresh();
-    const [first] = series;
-    if (first) await this.cursor.selectSeries(first.series_id, first.photo_ids);
+    const { photoId, edits } = before;
+    if (photoId !== undefined && edits === this.selection.edits)
+      await this.goTo(photoId);
   }
 
   /** File names of the best photos, by photo id. */

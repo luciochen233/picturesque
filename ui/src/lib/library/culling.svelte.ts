@@ -101,6 +101,20 @@ export class Culling {
     });
   }
 
+  /** Undoes this step, wherever it is in the history: for the Undo button
+   * of a message about it. Does nothing when it is undone already. */
+  undoStep(step: Step): Promise<void> {
+    return this.inTurn(async () => {
+      const at = this.undoStack.indexOf(step);
+      if (at < 0) return;
+      this.undoStack.splice(at, 1);
+      const done = await this.attempt(() => step.undo());
+      if (done) this.redoStack.push(step);
+      else this.undoStack.splice(at, 0, step);
+      this.sync();
+    });
+  }
+
   redo(): Promise<void> {
     return this.inTurn(async () => {
       const step = this.redoStack.pop();

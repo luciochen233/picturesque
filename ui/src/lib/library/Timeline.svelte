@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { i18n, t } from "../i18n";
+  import { t } from "../i18n";
   import { menuPoint } from "../components/menu";
   import {
     cardsOf,
@@ -11,18 +11,21 @@
     type Section,
   } from "./layout";
   import GroupHeader from "./GroupHeader.svelte";
+  import { dayHeading } from "./group-label";
   import type { GroupRun } from "./groups";
-  import type { ClickKeys, Selection } from "./selection.svelte";
-  import SeriesFrames from "./SeriesFrames.svelte";
+  import { keysOf, type ClickKeys, type Selection } from "./selection.svelte";
+  import type { SeriesCut } from "./series-cut.svelte";
   import type { MenuTarget } from "./series-menu";
-  import { stackOf } from "./stack";
+  import MergeBetween from "./MergeBetween.svelte";
   import type { LibraryStore } from "./store.svelte";
-  import Tile from "./Tile.svelte";
-  import { hasLeaves, leafColor, opensLeaf, seriesLabel } from "./series-label";
+  import TileRow from "./TileRow.svelte";
 
   interface Props {
     store: LibraryStore;
     selection: Selection;
+    /** Whether every series has a card (or a frame, in other orders);
+     * otherwise all photos are in one even grid. */
+    grouped?: boolean;
     /** Double-click or Enter on a photo. */
     onopen?: (index: number) => void;
     /** Called with the current layout, for keyboard navigation. */
@@ -40,9 +43,12 @@
     showQuality?: boolean;
     /** The header of a series was clicked. */
     onselectrun?: (run: GroupRun, keys: ClickKeys) => void;
-    /** Compare or Split was pressed on the header of a series. */
+    /** Compare was pressed on the header of a series. */
     oncompare?: (seriesId: number) => void;
-    onsplit?: (seriesId: number) => void;
+    /** Splits the series of the current photo. */
+    cut: SeriesCut;
+    /** Merges the series that starts at `index` with the one above it. */
+    onmerge?: (index: number) => void;
     /** A photo or a series was right-clicked at a point of the window. */
     onmenu?: (target: MenuTarget, at: { x: number; y: number }) => void;
   }
@@ -50,6 +56,7 @@
   let {
     store,
     selection,
+    grouped = true,
     onopen,
     onlayout,
     onvisible,
@@ -59,7 +66,8 @@
     showQuality = false,
     onselectrun,
     oncompare,
-    onsplit,
+    cut,
+    onmerge,
     onmenu,
   }: Props = $props();
 
@@ -78,6 +86,7 @@
   let height = $state(0);
   let scrollTop = $state(0);
 
+  const runs = $derived(grouped ? store.runs : null);
   const computed = $derived(
     computeLayout(
       store.sections,
@@ -87,8 +96,8 @@
         gap: GAP,
         headerHeight: HEADER,
       },
-      store.runs && {
-        runs: store.runs,
+      runs && {
+        runs,
         headerHeight: HEADER,
         gap: CARD_GAP,
         pad: CARD_PAD,
@@ -139,6 +148,21 @@
     onvisible(ids, Math.max(0, first));
   });
 
+  /** A photo to scroll to, once the timeline has its size. */
+  let goal = $state<number | null>(null);
+
+  /** Scrolls to a photo without making it the current one. */
+  export function scrollTo(index: number) {
+    goal = index;
+  }
+
+  $effect(() => {
+    if (goal === null || !viewport || width === 0) return;
+    const top = rowTopOf(computed.rows, goal);
+    if (top !== null) viewport.scrollTop = top - HEADER;
+    goal = null;
+  });
+
   /** The photo last kept in view, and where its row was. */
   let kept: { id: number | undefined; top: number } | null = null;
 
@@ -148,7 +172,7 @@
   $effect(() => {
     const focus = selection.focus;
     const { rows, tile } = computed;
-    if (!viewport) return;
+    if (!viewport || width === 0) return;
     const top = focus === null ? null : rowTopOf(rows, focus);
     const before = kept;
     if (focus === null || top === null) {
@@ -164,7 +188,11 @@
       (before.top + tile <= from || before.top >= from + clientHeight)
     )
       return;
-    if (top < from) viewport.scrollTop = top - HEADER;
+    const seen = top >= from && top + tile <= from + clientHeight;
+    // Coming from another view: with what is around it.
+    if (!before && !seen)
+      viewport.scrollTop = top - Math.max(HEADER, (clientHeight - tile) / 2);
+    else if (top < from) viewport.scrollTop = top - HEADER;
     else if (top + tile > from + clientHeight)
       viewport.scrollTop = top + tile - clientHeight + GAP;
   });
@@ -175,26 +203,12 @@
     frame = requestAnimationFrame(() => (scrollTop = viewport?.scrollTop ?? 0));
   }
 
-  const dayFormat = $derived(
-    new Intl.DateTimeFormat(i18n.language, {
-      weekday: "short",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }),
-  );
-
   function dayLabel(section: Section): string {
     if (section.label) return section.label;
-    if (section.day === null) return t("timeline.noDate");
-    const [y, m, d] = section.day.split("-").map(Number);
-    return dayFormat.format(new Date(y!, (m ?? 1) - 1, d ?? 1));
+    return section.day === null
+      ? t("timeline.noDate")
+      : dayHeading(section.day);
   }
-
-  const keysOf = (e: MouseEvent): ClickKeys => ({
-    shift: e.shiftKey,
-    toggle: e.ctrlKey || e.metaKey,
-  });
 
   /** Whether every photo of a run is selected. */
   const isSelected = ({ start, group }: GroupRun) =>
@@ -268,70 +282,41 @@
           style:height={`${row.height}px`}
           data-card={run.start}
         >
+          {#if row.card.above}
+            <MergeBetween
+              height={CARD_GAP}
+              onmerge={() => onmerge?.(run.start)}
+            />
+          {/if}
           <GroupHeader
             group={run.group}
             selected={isSelected(run)}
             narrow={width < NARROW}
             onselect={(e) => onselectrun?.(run, keysOf(e))}
             oncompare={() => seriesId !== null && oncompare?.(seriesId)}
-            onsplit={() => seriesId !== null && onsplit?.(seriesId)}
+            {cut}
             onmenu={(at) => onmenu?.({ index: run.start, header: true }, at)}
             onstack={stackRun(run)}
             expanded={seriesId !== null && expanded.has(seriesId)}
           />
         </div>
       {:else}
-        <div
-          class="row"
-          style:top={`${row.top}px`}
-          style:left={`${computed.inset}px`}
-          style:gap={`${GAP}px`}
-          data-card={row.card?.run.start}
-        >
-          <SeriesFrames
-            photos={store.photos}
-            start={row.start}
-            end={row.end}
-            tile={computed.tile}
-            gap={GAP}
-            series={store.runs === null}
-          />
-          <!-- Keyed by photo too: a reused <img> keeps showing the previous
-               photo until the new thumbnail has loaded. -->
-          {#each { length: row.end - row.start } as _, k (`${row.start + k}:${store.photos[row.start + k]?.id}`)}
-            {@const index = row.start + k}
-            {@const photo = store.photos[index]}
-            {#if photo}
-              {@const leaves = hasLeaves(photo)}
-              <Tile
-                {photo}
-                {index}
-                size={computed.tile}
-                selected={selection.has(index)}
-                focused={selection.focus === index}
-                onclick={(e) => selection.click(index, keysOf(e))}
-                ondblclick={() => onopen?.(index)}
-                ontoggle={() => selection.click(index, { toggle: true })}
-                selecting={selection.size > 1}
-                stack={stackOf(photo, stacked, expanded)}
-                {showQuality}
-                label={leaves
-                  ? seriesLabel(photo, opensLeaf(store.photos, index))
-                  : null}
-                leaf={leaves ? leafColor(photo) : null}
-                onstack={() =>
-                  photo.series_id !== null &&
-                  onstack?.(photo.series_id, photo.id)}
-              />
-            {:else}
-              <div
-                class="placeholder"
-                style:width={`${computed.tile}px`}
-                style:height={`${computed.tile}px`}
-              ></div>
-            {/if}
-          {/each}
-        </div>
+        <TileRow
+          {row}
+          {store}
+          {selection}
+          {grouped}
+          tile={computed.tile}
+          inset={computed.inset}
+          gap={GAP}
+          frames={grouped && runs === null}
+          cut={cut.line}
+          {stacked}
+          {expanded}
+          {showQuality}
+          {onopen}
+          {onstack}
+        />
       {/if}
     {/each}
   </div>
@@ -353,8 +338,7 @@
 
   .card,
   .header,
-  .group,
-  .row {
+  .group {
     position: absolute;
     left: 0;
     right: 0;
@@ -388,14 +372,5 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .row {
-    display: flex;
-  }
-
-  .placeholder {
-    border-radius: 6px;
-    background: var(--surface-2);
   }
 </style>

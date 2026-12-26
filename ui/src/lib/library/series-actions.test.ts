@@ -315,41 +315,44 @@ describe("SeriesActions", () => {
     [null, "split"],
     ["split", null],
   ])(
-    "splits a series (current edit %s → %s) and keeps the focus on the photo",
+    "splits a pose (current edit %s → %s) and keeps the focus on the photo",
     async (current, sent) => {
-      const { selection, actions, api, list } = setup();
+      const posed = (id: number) => photo(id, 1, { pose: 1 });
+      const { selection, actions, api, list } = setup([1, 2, 3].map(posed));
       api.photoSeries.mockResolvedValueOnce(
-        series([1, 2, 3], { edit: current }),
+        series([1, 2, 3], { pose_edit: current }),
       );
       list.refresh.mockImplementationOnce(async () => {
-        list.photos = [photo(2), photo(3), photo(1)];
+        list.photos = [2, 3, 1].map(posed);
       });
       selection.click(0);
 
-      await actions.correct("split");
+      await actions.correctPose("split");
 
-      expect(api.editSeries).toHaveBeenCalledWith(1, sent, "group");
+      expect(api.editSeries).toHaveBeenCalledWith(1, sent, "pose");
       expect(selection.focus).toBe(2);
     },
   );
 
   it("records a correction for undo and redo", async () => {
-    const { selection, actions, api, steps } = setup();
+    const { selection, actions, api, steps } = setup([
+      photo(1, 1, { pose: 1 }),
+    ]);
     selection.click(0);
-    await actions.correct("split");
+    await actions.correctPose("join");
 
     expect(steps).toHaveLength(1);
     await steps[0]!.undo();
-    expect(api.editSeries).toHaveBeenLastCalledWith(1, null, "group");
+    expect(api.editSeries).toHaveBeenLastCalledWith(1, null, "pose");
     await steps[0]!.redo();
-    expect(api.editSeries).toHaveBeenLastCalledWith(1, "split", "group");
+    expect(api.editSeries).toHaveBeenLastCalledWith(1, "join", "pose");
   });
 
   it("only splits poses of people and animals", async () => {
     const { selection, actions, api } = setup();
     selection.click(0);
 
-    await actions.correct("split", "pose");
+    await actions.correctPose("split");
 
     expect(api.editSeries).not.toHaveBeenCalled();
     expect(actions.error).not.toBeNull();
@@ -358,13 +361,20 @@ describe("SeriesActions", () => {
   it.each([
     ["a", false, "photoSeries"],
     ["B", false, "chooseBest"],
-    ["s", true, "photoSeries"],
+    ["s", true, "editSeries"],
+    ["J", true, "editSeries"],
   ] as const)("runs the %s key", async (key, shift, call) => {
     const { selection, actions, api } = setup([photo(1, 1, { pose: 1 })]);
     selection.click(0);
 
     expect(actions.key(key, shift)).toBe(true);
     await vi.waitFor(() => expect(api[call]).toHaveBeenCalled());
+  });
+
+  it("leaves S and J without Shift to the series", () => {
+    const { actions } = setup();
+    expect(actions.key("s", false)).toBe(false);
+    expect(actions.key("j", false)).toBe(false);
   });
 
   it("ignores other keys", () => {

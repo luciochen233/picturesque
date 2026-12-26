@@ -2,6 +2,8 @@ import { t } from "../i18n";
 import type { PhotoSummary } from "../api";
 import type { MenuItem } from "../components/menu";
 import { runAt, type GroupRun } from "./groups";
+import { cutProblem } from "./series-cut.svelte";
+import type { StackView } from "./stack";
 
 /** What was right-clicked: a photo, or the header of the series whose
  * first photo is at `index`. */
@@ -16,6 +18,8 @@ export interface MenuActions {
     readonly photos: PhotoSummary[];
     readonly runs?: readonly GroupRun[] | null;
   };
+  /** Which series are stacked. */
+  stacks: Pick<StackView, "stacked" | "expanded">;
   /** Whether the target is one of several series being selected. */
   mergesSelection: boolean;
   neighbour(index: number, side: "previous" | "next"): GroupRun | undefined;
@@ -24,9 +28,14 @@ export interface MenuActions {
   /** Compares the series, starting with the photo clicked on, if any. */
   compare(photoId: number, from?: number): void;
   preview(index: number): void;
-  split(photoId: number, before: number | null): void;
+  /** Splits the photo's series right before it. */
+  split(photoId: number): void;
   chooseBest(photoId: number): void;
   reset(photoId: number): void;
+  /** Puts the photos into a project; `header`: their whole series. */
+  addToProject(header: boolean): void;
+  /** Takes them out of the opened project, when one is. */
+  removeFromProject?: (header: boolean) => void;
 }
 
 /** The entries that apply to a right-clicked photo or series header.
@@ -76,24 +85,32 @@ export function seriesMenu(
       run: () => actions.chooseBest(photo.id),
     });
 
+  const { removeFromProject } = actions;
+  items.push({
+    id: "add-to-project",
+    label: t("group.menu.addToProject"),
+    icon: "folder-plus",
+    separated: true,
+    run: () => actions.addToProject(header),
+  });
+  if (removeFromProject)
+    items.push({
+      id: "remove-from-project",
+      label: t("group.menu.removeFromProject"),
+      icon: "x-mark",
+      run: () => removeFromProject(header),
+    });
+
   // What changes the series, below a line.
   const changes: MenuItem[] = [];
-  if (inSeries) {
+  if (!header && cutProblem(photo, actions.stacks) === null)
     changes.push({
-      id: "split",
-      label: t("group.menu.split"),
+      id: "split-before",
+      label: t("group.menu.splitBefore"),
       icon: "scissors",
-      run: () => actions.split(photo.id, null),
+      key: "S",
+      run: () => actions.split(photo.id),
     });
-    // A series' id is its first photo's: there is nothing before it.
-    if (!header && photo.id !== photo.series_id)
-      changes.push({
-        id: "split-before",
-        label: t("group.menu.splitBefore"),
-        icon: "scissors",
-        run: () => actions.split(photo.id, photo.id),
-      });
-  }
   if (actions.neighbour(index, "previous"))
     changes.push({
       id: "merge-previous",

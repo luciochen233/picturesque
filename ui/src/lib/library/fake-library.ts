@@ -1,4 +1,5 @@
 import type {
+  CalendarDay,
   DecisionChange,
   DecisionView,
   PhotoFacets,
@@ -6,6 +7,8 @@ import type {
   PhotoPage,
   PhotoQuery,
   PhotoSummary,
+  ProjectChange,
+  ProjectView,
   RegroupResult,
   SeriesAssignment,
   SeriesView,
@@ -21,25 +24,43 @@ interface Row {
   key: number | null;
 }
 
+interface Options {
+  /** The day of each series; one day for all when left out. */
+  days?: string[];
+  /** The photos in the order they were taken (`flat`), when their series
+   * overlap; else they are numbered in it. */
+  taken?: number[];
+  /** The photos of each project, by its id. */
+  projects?: Record<number, number[]>;
+}
+
 /**
  * The backend's photos and series in memory, for tests of the whole
  * library view. `sizes` are those of the series found automatically; photos
  * are numbered in timeline order. The last photo of a series is its best.
  */
 export class FakeLibrary {
+  readonly projects: Record<number, number[]>;
+  private taken: number[] | undefined;
   private rows: Row[] = [];
   private newestKey = 0;
   /** Photos chosen as the best of their series, newest last. */
   private chosen: number[] = [];
 
-  constructor(sizes: number[]) {
+  constructor(
+    sizes: number[],
+    { days = [], taken, projects = {} }: Options = {},
+  ) {
+    this.projects = projects;
+    this.taken = taken;
     sizes.forEach((size, auto) => {
+      const day = days[auto] ?? DAY;
       for (let i = 0; i < size; i++) {
         const id = this.rows.length + 1;
         const photo = {
           id,
-          day: DAY,
-          captured_at: `${DAY}T10:00:00`,
+          day,
+          captured_at: `${day}T10:00:00`,
           file_name: `${id}.jpg`,
           flag: "unflagged",
           rating: 0,
@@ -95,11 +116,19 @@ export class FakeLibrary {
 
   private matching(query: PhotoQuery): PhotoSummary[] {
     const { photo_ids, flags, collapse_series, expanded_series } = query;
+    const { from, to, project } = query;
     const ids = photo_ids && new Set(photo_ids);
-    return this.rows
+    const members = project === undefined ? null : this.projects[project];
+    const order = query.flat && this.taken;
+    const rows = order ? order.map((id) => this.row(id)) : this.rows;
+    return rows
       .filter(
         ({ photo }) =>
-          (!ids || ids.has(photo.id)) && (!flags || flags.includes(photo.flag)),
+          (!ids || ids.has(photo.id)) &&
+          (!flags || flags.includes(photo.flag)) &&
+          (!from || photo.day! >= from) &&
+          (!to || photo.day! <= to) &&
+          (project === undefined || !!members?.includes(photo.id)),
       )
       .map((r) => this.photo(r.photo.id))
       .filter(
@@ -109,6 +138,29 @@ export class FakeLibrary {
           p.best_in_series ||
           expanded_series?.includes(p.series_id),
       );
+  }
+
+  /** The days with photos, newest first, and how many they have. */
+  private days(query: PhotoQuery) {
+    const count: Record<string, number> = {};
+    for (const { day } of this.matching(query))
+      count[day!] = (count[day!] ?? 0) + 1;
+    return Object.entries(count).map(([value, count]) => ({ value, count }));
+  }
+
+  private project(id: number): ProjectView {
+    const photos = this.projects[id] ?? [];
+    return {
+      id,
+      name: `Project ${id}`,
+      place: null,
+      first_day: null,
+      last_day: null,
+      photos: photos.length,
+      series: 0,
+      cover_id: photos[0] ?? null,
+      suggested: false,
+    };
   }
 
   /** The functions of `lib/api` the library uses. */
@@ -123,12 +175,13 @@ export class FakeLibrary {
       } as PhotoPage;
     },
     photoFacets: async (query: PhotoQuery = {}): Promise<PhotoFacets> => {
-      const total = this.matching(query).length;
+      const days = this.days(query);
+      const total = days.reduce((sum, d) => sum + d.count, 0);
       return {
         total,
         first_day: DAY,
         last_day: DAY,
-        days: total > 0 ? [{ value: DAY, count: total }] : [],
+        days,
         cameras: [],
         lenses: [],
         places: [],
@@ -140,20 +193,22 @@ export class FakeLibrary {
       };
     },
     photoGroups: async (query: PhotoQuery = {}): Promise<PhotoGroup[]> => {
+      if (query.flat) throw new Error("Photos at their own time have none.");
       const groups: PhotoGroup[] = [];
       for (const p of this.matching(query)) {
         const last = groups.at(-1);
-        if (last && last.series_id === p.series_id) last.count += 1;
+        if (last && last.series_id === p.series_id && last.day === p.day)
+          last.count += 1;
         else
           groups.push({
             series_id: p.series_id,
-            day: DAY,
+            day: p.day,
             count: 1,
             size: p.series_size,
             likeliness: p.series_id === null ? null : 0.9,
             // As the backend: not told for photos in no series.
             edited: p.series_id !== null && this.row(p.id).key !== null,
-            start: p.series_id === null ? null : `${DAY}T10:00:00`,
+            start: p.series_id === null ? null : p.captured_at,
           });
       }
       return groups;
@@ -207,6 +262,34 @@ export class FakeLibrary {
       ),
     assignSeries: async (to: SeriesAssignment[]): Promise<RegroupResult> =>
       this.regroup(to.map((a) => [a.photo_id, a.group])),
+  };
+
+  /** The functions of `lib/api` for the calendar and the projects. */
+  readonly overviews = {
+    calendarDays: async (query: PhotoQuery = {}): Promise<CalendarDay[]> =>
+      this.days(query).map(({ value, count }) => ({
+        day: value,
+        photos: count,
+        series: 0,
+        cover_id: 1,
+      })),
+    listProjects: async (_: PhotoQuery = {}): Promise<ProjectView[]> =>
+      Object.keys(this.projects).map((id) => this.project(Number(id))),
+    addToProject: async (id: number, ids: number[]): Promise<ProjectChange> => {
+      const added = ids.filter((p) => !this.projects[id]!.includes(p));
+      this.projects[id] = [...this.projects[id]!, ...added];
+      return { project: this.project(id), photo_ids: added };
+    },
+    removeFromProject: async (
+      id: number,
+      ids: number[],
+      whole = false,
+    ): Promise<ProjectChange> => {
+      const all = whole ? ids.flatMap((p) => this.members(p)) : ids;
+      const removed = this.projects[id]!.filter((p) => all.includes(p));
+      this.projects[id] = this.projects[id]!.filter((p) => !all.includes(p));
+      return { project: this.project(id), photo_ids: removed };
+    },
   };
 
   private regroup(changes: [number, number | null][]): RegroupResult {

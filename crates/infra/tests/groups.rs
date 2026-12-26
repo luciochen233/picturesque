@@ -1,31 +1,24 @@
 //! `photo_groups` against `query_photos`, and series made by hand, on
 //! SQLite.
 
+#[path = "support/timeline.rs"]
+mod timeline;
+
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveDateTime};
-use picturesque_app::analysis::similarity::SimilarityAnalyzer;
 use picturesque_app::library::{PhotoGroup, PhotoQuery, PhotoSort, PhotoSummary};
 use picturesque_app::ports::catalog::PhotoCatalog;
-use picturesque_app::ports::events::{AppEvent, EventSink};
 use picturesque_app::ports::settings::SettingsStore;
 use picturesque_app::series::{SeriesAssignment, SeriesService};
 use picturesque_app::settings::{SeriesGrouping, Settings};
 use picturesque_core::decision::{Decision, Flag};
-use picturesque_core::hash::ContentHash;
-use picturesque_core::media::MediaFormat;
-use picturesque_core::metadata::{CaptureMetadata, CaptureTime};
-use picturesque_core::photo::{Asset, NewPhoto, PhotoAssets, PhotoId};
-use picturesque_core::similarity::{Hash64, Signature};
+use picturesque_core::metadata::CaptureTime;
+use picturesque_core::photo::PhotoId;
 use picturesque_infra::catalog::SqliteCatalog;
 
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _event: &AppEvent) {}
-}
+use timeline::{Silent, check_days, paged};
 
 fn midnight() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 10, 12)
@@ -36,37 +29,17 @@ fn midnight() -> NaiveDateTime {
 
 /// Photo `n` (its id), `ms` milliseconds after 23:50, or undated.
 fn insert(catalog: &SqliteCatalog, n: i64, ms: Option<i64>, scene: u64) {
-    let mut hash = [0u8; 32];
-    hash[..8].copy_from_slice(&n.to_le_bytes());
-    let id = catalog
-        .insert_photo(&NewPhoto {
-            metadata: CaptureMetadata {
-                captured_at: ms.map(|ms| {
-                    CaptureTime::new(midnight() + chrono::Duration::milliseconds(ms), None)
-                }),
-                ..Default::default()
-            },
-            assets: PhotoAssets::new(vec![Asset {
-                format: MediaFormat::Jpeg,
-                path: PathBuf::from(format!("{n}.JPG")),
-                size: 1,
-                hash: ContentHash::from_bytes(hash),
-            }])
-            .unwrap(),
-        })
-        .unwrap();
-    assert_eq!(id, PhotoId(n));
-    let signature = serde_json::to_value(Signature {
-        phash: Hash64(scene.wrapping_mul(0x9e37_79b9_7f4a_7c15)),
-    })
-    .unwrap();
-    catalog
-        .store_analysis(id, SimilarityAnalyzer::ID, &signature)
-        .unwrap();
+    let at = |ms| CaptureTime::new(midnight() + chrono::Duration::milliseconds(ms), None);
+    timeline::insert(catalog, n, ms.map(at), scene);
 }
 
-/// Bursts, single photos and undated ones over midnight.
+/// Bursts, single photos and undated ones over midnight, without a pause.
 fn library() -> (Arc<SqliteCatalog>, SeriesService) {
+    library_with_pauses(&[])
+}
+
+/// The same with long pauses: the photo each comes before, and its minutes.
+fn library_with_pauses(pauses: &[(i64, i64)]) -> (Arc<SqliteCatalog>, SeriesService) {
     let catalog = Arc::new(SqliteCatalog::open_in_memory().unwrap());
     let mut ms = 0;
     for n in 1..=120i64 {
@@ -78,6 +51,8 @@ fn library() -> (Arc<SqliteCatalog>, SeriesService) {
         } else {
             100 + n % 3 * 450
         };
+        let pause = pauses.iter().find(|(before, _)| *before == n);
+        ms += pause.map_or(0, |(_, minutes)| minutes * 60_000);
         let dated = n % 13 != 0;
         let scene = if burst % 5 == 2 { n } else { burst } as u64;
         insert(&catalog, n, dated.then_some(ms), scene);
@@ -99,45 +74,15 @@ fn library() -> (Arc<SqliteCatalog>, SeriesService) {
     (catalog, service)
 }
 
-/// Every matching photo, read in small pages.
-fn paged(catalog: &SqliteCatalog, query: &PhotoQuery) -> (Vec<PhotoSummary>, usize) {
-    let mut photos = Vec::new();
-    let mut cursor = None;
-    loop {
-        let page = catalog
-            .query(&PhotoQuery {
-                cursor,
-                limit: Some(7),
-                ..query.clone()
-            })
-            .unwrap();
-        photos.extend(page.photos);
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            return (photos, page.total);
-        }
-    }
-}
-
 /// The runs of the paged photos: (series, day, count, size).
 type Run = (Option<i64>, Option<String>, u32, u32);
 
-fn expected(catalog: &SqliteCatalog, photos: &[PhotoSummary]) -> Vec<Run> {
+fn expected(photos: &[PhotoSummary]) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for p in photos {
-        let day = match p.series_id {
-            // A series is in the day section it starts in.
-            Some(_) => catalog
-                .series_of(PhotoId(p.id))
-                .unwrap()
-                .unwrap()
-                .group_start
-                .map(|t| t.format("%Y-%m-%d").to_string()),
-            None => p.day.clone(),
-        };
         match runs.last_mut() {
-            Some(run) if run.0 == p.series_id && run.1 == day => run.2 += 1,
-            _ => runs.push((p.series_id, day, 1, p.series_size)),
+            Some(run) if run.0 == p.series_id && run.1 == p.day => run.2 += 1,
+            _ => runs.push((p.series_id, p.day.clone(), 1, p.series_size)),
         }
         let last = runs.last_mut().unwrap();
         if last.0.is_none() {
@@ -181,6 +126,7 @@ fn check(catalog: &SqliteCatalog, what: &str) {
         ),
     ];
     for (filter, query) in filters {
+        check_days(catalog, &query, &format!("{what}, {filter}"));
         for sort in [
             None,
             Some(PhotoSort::CapturedDesc),
@@ -198,7 +144,7 @@ fn check(catalog: &SqliteCatalog, what: &str) {
                 .iter()
                 .map(|g| (g.series_id, g.day.clone(), g.count, g.size))
                 .collect();
-            assert_eq!(runs, expected(catalog, &photos), "{name}");
+            assert_eq!(runs, expected(&photos), "{name}");
             // Every series is one run.
             let mut series: Vec<i64> = groups.iter().filter_map(|g| g.series_id).collect();
             series.sort_unstable();
@@ -249,20 +195,49 @@ fn ids(range: impl IntoIterator<Item = i64>) -> Vec<PhotoId> {
     range.into_iter().map(PhotoId).collect()
 }
 
+/// The days with photos, newest first.
+fn days(catalog: &SqliteCatalog) -> Vec<String> {
+    let days = catalog.calendar_days(&PhotoQuery::default()).unwrap();
+    days.into_iter().map(|d| d.day).collect()
+}
+
+/// The date of the last photo.
+fn last_date(catalog: &SqliteCatalog) -> String {
+    let times = catalog.capture_times().unwrap();
+    let last = times.iter().filter_map(|(_, time)| *time).max().unwrap();
+    last.date().to_string()
+}
+
 #[test]
 fn groups_are_the_runs_of_the_paged_timeline() {
+    // Every photo is taken in one night, which is one day.
     let (catalog, service) = library();
-    check(&catalog, "automatic");
+    assert_eq!(days(&catalog), ["2026-10-12"]);
+    assert_eq!(last_date(&catalog), "2026-10-13");
+    check_edits(&catalog, &service);
+}
+
+#[test]
+fn groups_are_the_runs_of_a_timeline_of_several_days() {
+    // Again from 04:00, and from the next evening past midnight.
+    let (catalog, service) = library_with_pauses(&[(50, 240), (80, 1160)]);
+    assert_eq!(days(&catalog), ["2026-10-13", "2026-10-12"]);
+    assert_eq!(last_date(&catalog), "2026-10-14");
+    check_edits(&catalog, &service);
+}
+
+fn check_edits(catalog: &SqliteCatalog, service: &SeriesService) {
+    check(catalog, "automatic");
     assert!(service.stored_series().len() > 5);
 
     // Two series apart in time with others between them.
     service.merge(&ids([1, 60])).unwrap();
-    check(&catalog, "merged over others");
+    check(catalog, "merged over others");
     // Undated photos in a dated series, and undated ones alone, across
     // other undated photos.
     service.merge(&ids([22, 13])).unwrap();
     service.merge(&ids([26, 104])).unwrap();
-    check(&catalog, "with undated photos");
+    check(catalog, "with undated photos");
     let undated = catalog.series_of(PhotoId(26)).unwrap().unwrap();
     assert_eq!(undated.group_start, None);
     assert_eq!(undated.group_members, ids([26, 104]));
@@ -275,26 +250,31 @@ fn groups_are_the_runs_of_the_paged_timeline() {
         })
         .collect();
     service.assign(&woven).unwrap();
-    check(&catalog, "alternating");
+    check(catalog, "alternating");
     service.split(PhotoId(1), None).unwrap();
-    check(&catalog, "split");
+    check(catalog, "split");
 
     let mut settings: Settings = catalog.load_settings().unwrap();
     settings.series.grouping = SeriesGrouping::Pause;
     catalog.save_settings(&settings).unwrap();
     service.recompute().unwrap();
-    check(&catalog, "pause");
+    check(catalog, "pause");
 }
 
 #[test]
-fn groups_need_a_sort_by_capture_time() {
+fn groups_need_the_order_by_series() {
     let (catalog, _) = library();
-    for sort in [PhotoSort::ImportedDesc, PhotoSort::QualityDesc] {
+    for (sort, flat) in [
+        (PhotoSort::ImportedDesc, None),
+        (PhotoSort::QualityDesc, None),
+        (PhotoSort::CapturedAsc, Some(true)),
+    ] {
         let query = PhotoQuery {
             sort: Some(sort),
+            flat,
             ..Default::default()
         };
-        assert!(catalog.groups(&query).is_err());
+        assert!(catalog.groups(&query).is_err(), "{sort:?}");
     }
 }
 

@@ -1,5 +1,6 @@
 import type { PhotoSummary } from "../api";
 import { runOf, type GroupRun } from "./groups";
+import type { Section } from "./layout";
 
 /** The stack button of a tile. */
 export interface Stack {
@@ -28,11 +29,22 @@ export function stackOf(
   return shown ? { count, total, expanded } : null;
 }
 
+/** Whether a photo in the timeline stands for its whole series: series are
+ * stacked, and the user did not expand this one. */
+export function isStacked(
+  photo: PhotoSummary,
+  { stacked, expanded }: Pick<StackView, "stacked" | "expanded">,
+): boolean {
+  const { series_id } = photo;
+  return stacked && series_id !== null && !expanded.has(series_id);
+}
+
 /** The timeline as stacking uses it (the library store). */
 export interface StackList {
   readonly photos: PhotoSummary[];
   readonly total: number;
   readonly runs?: readonly GroupRun[] | null;
+  readonly sections?: readonly Section[];
   ensureLoaded(index: number): Promise<void>;
 }
 
@@ -89,21 +101,25 @@ export class Stacks {
   async place(photo: PhotoSummary): Promise<Place | null> {
     const known = this.shown(photo);
     if (known) return known;
-    const run = runOf(this.list.runs ?? null, photo.series_id);
-    // Without series in the timeline it can be anywhere.
-    const last = run ? run.start + run.group.count : this.list.total;
-    await this.list.ensureLoaded(last - 1);
+    await this.list.ensureLoaded(this.endFor(photo) - 1);
     return this.shown(photo);
+  }
+
+  /** Where the part of the timeline ends that can have the photo: its
+   * series, else its day, else everything. */
+  private endFor(photo: PhotoSummary): number {
+    const run = runOf(this.list.runs ?? null, photo.series_id);
+    if (run) return run.start + run.group.count;
+    const day = this.list.sections?.find((s) => s.day === photo.day);
+    return day ? day.start + day.count : this.list.total;
   }
 
   /** The place of a photo among those loaded. */
   private shown(photo: PhotoSummary): Place | null {
     const index = this.at((p) => p.id === photo.id);
     if (index !== null) return { index, inside: null };
-    const { series_id, leaf_id } = photo;
-    if (!this.view.stacked || series_id === null) return null;
-    if (this.view.expanded.has(series_id)) return null;
-    const stack = this.at((p) => p.leaf_id === leaf_id);
+    if (!isStacked(photo, this.view)) return null;
+    const stack = this.at((p) => p.leaf_id === photo.leaf_id);
     return stack === null ? null : { index: stack, inside: photo };
   }
 

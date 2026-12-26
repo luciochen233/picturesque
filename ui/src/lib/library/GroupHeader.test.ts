@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PhotoGroup } from "../api";
 import GroupHeader from "./GroupHeader.svelte";
+import type { SeriesCut } from "./series-cut.svelte";
 
 afterEach(cleanup);
 
@@ -9,8 +10,12 @@ function setup(over: Partial<PhotoGroup> = {}, props = {}) {
   const calls = {
     onselect: vi.fn(),
     oncompare: vi.fn(),
-    onsplit: vi.fn(),
     onmenu: vi.fn(),
+  };
+  const cut = {
+    blocked: vi.fn((): string | null => null),
+    split: vi.fn(async () => {}),
+    aimed: false,
   };
   render(GroupHeader, {
     group: {
@@ -24,10 +29,11 @@ function setup(over: Partial<PhotoGroup> = {}, props = {}) {
       ...over,
     },
     selected: false,
+    cut: cut as unknown as SeriesCut,
     ...calls,
     ...props,
   });
-  return calls;
+  return { ...calls, cut };
 }
 
 describe("GroupHeader", () => {
@@ -67,7 +73,7 @@ describe("GroupHeader", () => {
   });
 
   it("selects the series with a click anywhere but on its actions", async () => {
-    const { onselect, oncompare, onsplit } = setup();
+    const { onselect, oncompare, cut } = setup();
     await fireEvent.click(screen.getByTestId("group-title"));
     await fireEvent.click(screen.getByTestId("group-likeliness"), {
       metaKey: true,
@@ -76,9 +82,11 @@ describe("GroupHeader", () => {
     expect(onselect.mock.lastCall![0].metaKey).toBe(true);
 
     await fireEvent.click(screen.getByRole("button", { name: "Compare" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Split in two" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Split" }));
     expect(oncompare).toHaveBeenCalledOnce();
-    expect(onsplit).toHaveBeenCalledOnce();
+    expect(cut.split).toHaveBeenCalledOnce();
+    // The button is about the photos of this series only.
+    expect(cut.blocked).toHaveBeenCalledWith(1);
     expect(onselect).toHaveBeenCalledTimes(2);
   });
 
@@ -93,7 +101,7 @@ describe("GroupHeader", () => {
 
   it("keeps its actions' names when there is only room for icons", () => {
     setup({ edited: true }, { narrow: true, expanded: true, onstack: vi.fn() });
-    for (const name of ["Stack", "Compare", "Split in two"])
+    for (const name of ["Stack", "Compare", "Split"])
       expect(screen.getByRole("button", { name })).toHaveTextContent(/^$/);
     cleanup();
     setup({ count: 3 }, { narrow: true, expanded: false, onstack: vi.fn() });

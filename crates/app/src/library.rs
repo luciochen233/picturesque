@@ -34,10 +34,10 @@ pub enum PhotoSort {
 #[serde(default, deny_unknown_fields)]
 #[ts(export)]
 pub struct PhotoQuery {
-    /// First capture day included, `YYYY-MM-DD`.
+    /// First day included, `YYYY-MM-DD` (`PhotoSummary::day`).
     #[ts(optional)]
     pub from: Option<String>,
-    /// Last capture day included, `YYYY-MM-DD`.
+    /// Last day included, `YYYY-MM-DD`.
     #[ts(optional)]
     pub to: Option<String>,
     /// ISO country code, for example `PT`.
@@ -104,6 +104,14 @@ pub struct PhotoQuery {
     /// their own). Together with `flags`, photos matching either.
     #[ts(optional)]
     pub auto_picked: Option<bool>,
+    /// `true`: every photo at its own capture time within its day, instead
+    /// of together with its series. For the sorts by capture time; no
+    /// effect on the others.
+    #[ts(optional)]
+    pub flat: Option<bool>,
+    /// Only photos of this project (`projects`).
+    #[ts(optional, type = "number")]
+    pub project: Option<i64>,
 }
 
 pub const DEFAULT_PAGE: u32 = 200;
@@ -161,7 +169,9 @@ pub struct PhotoSummary {
     pub id: i64,
     /// Local capture time, ISO 8601 without offset.
     pub captured_at: Option<String>,
-    /// Capture day, `YYYY-MM-DD`; for grouping.
+    /// The day the photo belongs to, `YYYY-MM-DD`; for grouping. It is the
+    /// date its series starts on, or the day before when the shooting went
+    /// on after midnight.
     pub day: Option<String>,
     pub camera: Option<String>,
     pub lens: Option<String>,
@@ -288,7 +298,7 @@ pub struct PhotoFacets {
     pub total: usize,
     pub first_day: Option<String>,
     pub last_day: Option<String>,
-    /// Days with photos, newest first.
+    /// Days with photos (`PhotoSummary::day`), newest first.
     pub days: Vec<Counted<String>>,
     pub cameras: Vec<Counted<CameraFacet>>,
     pub lenses: Vec<Counted<String>>,
@@ -307,7 +317,8 @@ pub struct PhotoFacets {
 
 /// Consecutive photos of the timeline that belong together: the photos of
 /// one series, or a run of photos in no series. Returned by `photo_groups`
-/// in the order of `query_photos`; only for sorts by capture time.
+/// in the order of `query_photos`; only for sorts by capture time without
+/// `flat`.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct PhotoGroup {
@@ -328,6 +339,23 @@ pub struct PhotoGroup {
     pub edited: bool,
     /// Local capture time of the series' first photo.
     pub start: Option<String>,
+}
+
+/// A day with photos, for the calendar (`calendar_days`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct CalendarDay {
+    /// The day the photos belong to, `YYYY-MM-DD`: a shoot that goes on
+    /// after midnight stays with the day it began.
+    pub day: String,
+    /// Photos matching the filter.
+    pub photos: u32,
+    /// Series among them.
+    pub series: u32,
+    /// The best of those photos: the highest combined score, rejected ones
+    /// only when there are no others.
+    #[ts(type = "number")]
+    pub cover_id: i64,
 }
 
 /// One file of a photo, for the info panel.
@@ -403,7 +431,8 @@ pub struct PhotoArgs {
     pub photo_id: i64,
 }
 
-/// Arguments of `photo_facets` and `photo_groups`.
+/// Arguments of `photo_facets`, `photo_groups`, `calendar_days` and
+/// `projects`.
 #[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(default, deny_unknown_fields)]
 #[ts(export)]

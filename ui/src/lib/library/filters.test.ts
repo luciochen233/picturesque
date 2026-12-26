@@ -152,6 +152,9 @@ describe("Filters", () => {
     f.followExpanded([4, 7]);
     f.followExpanded([8, 9]);
     expect(f.toQuery().expanded_series).toEqual([4, 7]);
+    // Also when none of the parts has its id any more.
+    f.followExpanded([5], [4]);
+    expect(f.toQuery().expanded_series).toEqual([4, 5, 7]);
   });
 
   it("filters on scores and best photos, and sorts", () => {

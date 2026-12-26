@@ -98,6 +98,33 @@ describe("LibraryStore", () => {
     ]);
   });
 
+  it("asks for no series where photos are at their own time", async () => {
+    const api = backend(10);
+    const store = new LibraryStore(api);
+    await store.setFilter({ flat: true });
+    await store.refresh();
+    await store.refreshFacets();
+    expect(api.photoGroups).not.toHaveBeenCalled();
+    expect(store.runs).toBeNull();
+    expect(store.sections[0]!.day).toBe("2026-10-12");
+
+    await store.setFilter({});
+    expect(api.photoGroups).toHaveBeenCalledOnce();
+    expect(store.runs).not.toBeNull();
+  });
+
+  it("tells the order in time, when it has one", async () => {
+    const store = new LibraryStore(backend(10));
+    await store.setFilter({ flat: true });
+    expect(store.timeOrder).toBe("descending");
+    await store.setFilter({ sort: "captured_asc" });
+    expect(store.timeOrder).toBe("ascending");
+    await store.setFilter({ sort: "quality_desc" });
+    expect(store.timeOrder).toBeNull();
+    await store.setFilter({}, { ids: [2, 5], label: "Matching" });
+    expect(store.timeOrder).toBeNull();
+  });
+
   it("loads further pages only as needed", async () => {
     const api = backend(1000);
     const store = new LibraryStore(api);

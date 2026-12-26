@@ -312,12 +312,4 @@ describe("LibraryCursor beyond the loaded photos", () => {
     expect(selection.size).toBe(1000);
     expect(selection.focus).toBe(0);
   });
-
-  it("selects a series by its photos without series in the timeline", async () => {
-    const { photos, selection, cursor } = setup();
-    await cursor.selectSeries(7, [4, 2, 99]);
-    expect([...selection.selected]).toEqual([1, 3]);
-    await cursor.selectSeries(null, [photos.photos[0]!.id]);
-    expect([...selection.selected]).toEqual([0]);
-  });
 });

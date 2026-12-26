@@ -43,18 +43,23 @@ describe("LibrarySearch", () => {
     );
     expect(library.searching).toBe(false);
     expect(library.error).toBeNull();
+    // The calendar and the projects are about the same photos.
+    expect(library.found).toEqual([7, 3]);
+    await library.apply({}, "");
+    expect(library.found).toBeNull();
   });
 
-  it("reports a failed search", async () => {
+  it("reports a failed search, and shows the filtered photos", async () => {
     const { library, setFilter } = setup(async () => {
       throw new Error("no index");
     });
 
-    await library.apply({}, "beach");
+    await library.apply({ from: "2026-10-12" }, "beach");
 
     expect(library.error).toBe("no index");
     expect(library.searching).toBe(false);
-    expect(setFilter).not.toHaveBeenCalled();
+    // Not those of the day or the filters before.
+    expect(setFilter).toHaveBeenCalledExactlyOnceWith({ from: "2026-10-12" });
   });
 
   it("lets a newer search win over one still running", async () => {

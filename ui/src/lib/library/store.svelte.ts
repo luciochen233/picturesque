@@ -9,6 +9,7 @@ import type {
 import { ApiError } from "../api";
 import { groupRuns } from "./groups";
 import { buildSections, type Section } from "./layout";
+import { isCaptureSort } from "./library-views.svelte";
 import { readonlySet } from "./readonly-set";
 
 /** Backend calls the library needs (injectable for tests). */
@@ -85,8 +86,8 @@ export class LibraryStore {
   });
 
   /** The series and the photos between them, in timeline order; `null` when
-   * the timeline shows photos one after the other (other sorts, search
-   * results, or while the counts do not agree). */
+   * the timeline shows photos one after the other (the photos view, other
+   * sorts, search results, or while the counts do not agree). */
   readonly runs = $derived(
     this.groups && groupRuns(this.groups, this.sections),
   );
@@ -95,6 +96,13 @@ export class LibraryStore {
 
   get total(): number {
     return this.facets?.total ?? 0;
+  }
+
+  /** The timeline's order by capture time; `null` for other orders. */
+  get timeOrder(): "ascending" | "descending" | null {
+    const sort = this.sort ?? "captured_desc";
+    if (this.rankedLabel !== null || !isCaptureSort(sort)) return null;
+    return sort === "captured_asc" ? "ascending" : "descending";
   }
 
   /**
@@ -131,9 +139,10 @@ export class LibraryStore {
   }
 
   /** The series matching `query`; `null` without them, which shows the
-   * photos one after the other. */
+   * photos one after the other. The backend has none where every photo is
+   * at its own time (`flat`), or for orders other than by time. */
   private async groupsOf(query: PhotoQuery): Promise<PhotoGroup[] | null> {
-    if (query.sort === "imported_desc" || query.sort === "quality_desc")
+    if (query.flat || !isCaptureSort(query.sort ?? "captured_desc"))
       return null;
     try {
       return await this.api.photoGroups(query);

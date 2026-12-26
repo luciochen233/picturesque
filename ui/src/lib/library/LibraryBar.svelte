@@ -4,21 +4,27 @@
   import Icon from "../components/Icon.svelte";
   import Reanalyze from "../analysis/Reanalyze.svelte";
   import LibraryStatus from "./LibraryStatus.svelte";
+  import LibraryViewSwitch from "./LibraryViewSwitch.svelte";
   import RejectsDelete from "./RejectsDelete.svelte";
   import RejectsMove from "./RejectsMove.svelte";
+  import SeriesTools from "./SeriesTools.svelte";
   import { seriesProgress } from "./progress";
   import type { AnalysisProgress } from "./analysis.svelte";
   import type { Culling } from "./culling.svelte";
   import type { Filters } from "./filters.svelte";
   import type { LibrarySearch } from "./library-search.svelte";
+  import type { LibraryViews } from "./library-views.svelte";
+  import type { PhotoProjects } from "./library-projects.svelte";
   import type { Regroup } from "./regroup.svelte";
   import type { Selection } from "./selection.svelte";
   import type { SeriesActions } from "./series-actions.svelte";
+  import type { SeriesCut } from "./series-cut.svelte";
   import type { SidecarProgress } from "./sidecars.svelte";
   import type { LibraryStore } from "./store.svelte";
 
   /** The library's bar: filters, search, counts, view and actions. */
   interface Props {
+    views: LibraryViews;
     store: LibraryStore;
     /** The loaded counts (the store's facets, once loaded). */
     facets: api.PhotoFacets;
@@ -28,6 +34,8 @@
     culling: Culling;
     series: SeriesActions;
     regroup: Regroup;
+    cut: SeriesCut;
+    projects: PhotoProjects;
     sidecars: SidecarProgress;
     analysis: AnalysisProgress;
     /** Ids of the selected photos that are loaded. */
@@ -46,6 +54,7 @@
   }
 
   let {
+    views,
     store,
     facets,
     filters,
@@ -54,6 +63,8 @@
     culling,
     series,
     regroup,
+    cut,
+    projects,
     sidecars,
     analysis,
     selectedIds,
@@ -70,9 +81,15 @@
 
   /** The rest of a large selection is still being loaded. */
   const selecting = $derived(selectedIds.length < selection.size);
+  /** Whether there is a photo for the actions to be about. */
+  const chosen = $derived(selection.focus !== null || selection.size > 0);
 </script>
 
 <div class="bar">
+  <LibraryViewSwitch
+    current={views.current}
+    onshow={(view) => views.show(view)}
+  />
   <button
     class="small"
     aria-pressed={showFilters}
@@ -139,54 +156,61 @@
       data-testid="clear-filters">{t("library.clearAll")}</button
     >
   {/if}
-  {#if selection.size > 0}
+  {#if views.browsing && selection.size > 0}
     <span class="muted" data-testid="selection-count"
       >{t(selecting ? "library.selectedLoading" : "library.selected", {
         count: selection.size,
       })}</span
     >
   {/if}
-  <div class="group" role="group" aria-label={t("library.view")}>
-    <select
-      class="small"
-      bind:value={filters.sort}
-      aria-label={t("library.sort")}
-      data-testid="sort"
-    >
-      <option value="captured_desc">{t("library.sort.newest")}</option>
-      <option value="captured_asc">{t("library.sort.oldest")}</option>
-      <option value="imported_desc">{t("library.sort.imported")}</option>
-      <option value="quality_desc">{t("library.sort.quality")}</option>
-    </select>
-    <button
-      class="small"
-      aria-pressed={filters.stacked}
-      onclick={() => {
-        filters.stacked = !filters.stacked;
-        filters.expanded.clear();
-      }}
-      title={t("library.stackTitle")}
-      data-testid="toggle-stack"
-      ><Icon name="rectangle-stack" /> {t("library.stack")}</button
-    >
-  </div>
-  <div class="group" role="group" aria-label={t("library.actions")}>
-    <button
-      class="small"
-      onclick={() => void series.openCompare()}
-      disabled={selection.focus === null && selection.size === 0}
-      title={t("library.compareTitle")}
-      data-testid="open-compare"
-      ><Icon name="squares-2x2" /> {t("library.compare")}</button
-    >
-    {#if regroup.mergeable}
+  {#if views.browsing}
+    <div class="group" role="group" aria-label={t("library.view")}>
+      <select
+        class="small"
+        bind:value={
+          () => views.sort(filters.sort), (sort) => (filters.sort = sort)
+        }
+        aria-label={t("library.sort")}
+        data-testid="sort"
+      >
+        <option value="captured_desc">{t("library.sort.newest")}</option>
+        <option value="captured_asc">{t("library.sort.oldest")}</option>
+        {#if !views.grouped}
+          <option value="imported_desc">{t("library.sort.imported")}</option>
+          <option value="quality_desc">{t("library.sort.quality")}</option>
+        {/if}
+      </select>
       <button
         class="small"
-        onclick={() => void regroup.mergeSelected()}
-        disabled={regroup.working}
-        title={t("group.mergeTitle")}
-        data-testid="merge-series"
-        ><Icon name="link" /> {t("group.merge")}</button
+        aria-pressed={filters.stacked}
+        onclick={() => {
+          filters.stacked = !filters.stacked;
+          filters.expanded.clear();
+        }}
+        title={t("library.stackTitle")}
+        data-testid="toggle-stack"
+        ><Icon name="rectangle-stack" /> {t("library.stack")}</button
+      >
+    </div>
+    {#if views.grouped}<SeriesTools {regroup} {cut} />{/if}
+  {/if}
+  <div class="group" role="group" aria-label={t("library.actions")}>
+    {#if views.browsing}
+      <button
+        class="small"
+        onclick={() => void series.openCompare()}
+        disabled={!chosen}
+        title={t("library.compareTitle")}
+        data-testid="open-compare"
+        ><Icon name="squares-2x2" /> {t("library.compare")}</button
+      >
+      <button
+        class="small"
+        onclick={() => void projects.add()}
+        disabled={!chosen}
+        title={t("library.addToProjectTitle")}
+        data-testid="add-to-project-open"
+        ><Icon name="folder-plus" /> {t("library.addToProject")}</button
       >
     {/if}
     <button
@@ -200,14 +224,16 @@
       ><Icon name={inFolder ? "document-duplicate" : "arrow-up-tray"} />
       {inFolder ? t("library.copyKeepers") : t("library.export")}</button
     >
-    <Reanalyze
-      reanalyze={api.reanalyzePhotos}
-      photoIds={selectedIds}
-      small
-      label={t("library.reanalyze")}
-      disabled={selectedIds.length === 0 || selecting}
-      title={t("library.reanalyzeTitle")}
-    />
+    {#if views.browsing}
+      <Reanalyze
+        reanalyze={api.reanalyzePhotos}
+        photoIds={selectedIds}
+        small
+        label={t("library.reanalyze")}
+        disabled={selectedIds.length === 0 || selecting}
+        title={t("library.reanalyzeTitle")}
+      />
+    {/if}
     {#if inFolder}
       <button
         class="small"

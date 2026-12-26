@@ -133,6 +133,15 @@ pub(super) fn people_error(e: crate::people::PeopleError) -> ApiError {
     }
 }
 
+pub(super) fn project_error(e: crate::projects::ProjectError) -> ApiError {
+    use crate::projects::ProjectError;
+    match e {
+        ProjectError::NotFound(m) => ApiError::new(ApiErrorCode::NotFound, m),
+        ProjectError::Invalid(m) => ApiError::new(ApiErrorCode::InvalidArguments, m),
+        ProjectError::Catalog(e) => catalog_error(e),
+    }
+}
+
 pub(super) fn clear_error(e: crate::clear::ClearError) -> ApiError {
     match e {
         crate::clear::ClearError::Invalid(msg) => {

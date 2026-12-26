@@ -2,7 +2,8 @@
 import type { PhotoQuery } from "./PhotoQuery";
 
 /**
- * Arguments of `photo_facets` and `photo_groups`.
+ * Arguments of `photo_facets`, `photo_groups`, `calendar_days` and
+ * `projects`.
  */
 export type FacetsArgs = { 
 /**

@@ -33,6 +33,13 @@ describe("RegroupNotice", () => {
     expect(screen.queryByTestId("regroup-undo")).toBeNull();
   });
 
+  it("explains why a key did nothing, with nothing to undo", () => {
+    show({ hint: "Select a photo." });
+    expect(screen.getByRole("status")).toHaveTextContent("Select a photo.");
+    expect(screen.queryByTestId("regroup-undo")).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+  });
+
   it("shows that a change is under way", () => {
     show({ working: true, notice: "Split in two." });
     expect(screen.getByRole("status")).toHaveTextContent(/^Regrouping…$/);

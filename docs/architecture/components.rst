@@ -30,7 +30,8 @@ Crates
 
 ``picturesque-core``
    The domain, with no I/O. Photo and metadata types, content-hash identity,
-   path-template rendering and filename sanitization, series grouping, score
+   path-template rendering and filename sanitization, series grouping, the
+   day a photo belongs to (``days``), score
    combination and best-in-series ranking, and ``insights``, the weighted
    aggregation of stored critiques. Depends only on small utility
    crates.
@@ -161,3 +162,12 @@ The user's decisions live in ``app/src/people/decisions.rs``: naming and
 merging people, and pinning their seed faces by box so that grouping keeps
 them after a regroup (``core::people::pins``,
 :doc:`ADR-0022 </architecture/decisions/0022-naming-and-merging-people>`).
+
+Projects are suggested by ``ProjectService`` in ``app``, which the event
+hook triggers after ``SeriesChanged`` (debounced like series). Every run
+reads the time, place, series and day of all photos through the
+``ProjectStore`` port (``ports/projects.rs``), works out suggestions and
+what changes in the stored projects with pure code in ``core::projects``,
+writes those changes in one transaction and sends ``ProjectsChanged`` when
+there were any. The user's commands and a run never overlap
+(:doc:`ADR-0025 </architecture/decisions/0025-projects>`).

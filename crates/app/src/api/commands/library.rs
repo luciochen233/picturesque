@@ -9,6 +9,7 @@ pub(in crate::api) const COMMANDS: &[&str] = &[
     "set_decisions",
     "photo_facets",
     "photo_groups",
+    "calendar_days",
     "library_insights",
     "library_stats",
     "similar_photos",
@@ -145,7 +146,17 @@ impl Api {
                         "Photos are grouped only when sorted by capture time.",
                     ));
                 }
+                if query.flat == Some(true) {
+                    return Err(ApiError::new(
+                        ApiErrorCode::InvalidArguments,
+                        "Photos listed one by one (`flat`) are not grouped.",
+                    ));
+                }
                 respond(self.catalog.groups(&query).map_err(catalog_error)?)
+            }
+            "calendar_days" => {
+                let query = filter_args(command, args)?.unwrap_or_default();
+                respond(self.catalog.calendar_days(&query).map_err(catalog_error)?)
             }
             "library_insights" => {
                 no_args(command, &args)?;
@@ -238,8 +249,8 @@ impl Api {
     }
 }
 
-/// The validated filter of `photo_facets` and `photo_groups`, if any.
-fn filter_args(command: &str, args: Value) -> Result<Option<PhotoQuery>, ApiError> {
+/// The validated filter of `photo_facets` and commands like it, if any.
+pub(super) fn filter_args(command: &str, args: Value) -> Result<Option<PhotoQuery>, ApiError> {
     let FacetsArgs { filter } = if args.is_null() {
         FacetsArgs::default()
     } else {

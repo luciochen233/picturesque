@@ -1,34 +1,33 @@
 //! The timeline as runs of photos that belong together (`photo_groups`).
 
-use picturesque_app::library::{PhotoGroup, PhotoQuery, PhotoSort};
+use picturesque_app::library::{PhotoGroup, PhotoQuery};
 use picturesque_app::ports::catalog::CatalogError;
 use rusqlite::{Connection, params_from_iter};
 
-use super::query::{GROUP_START_SQL, PAGE_FROM, RUN_SQL, filters, where_sql};
+use super::order::Order;
+use super::query::{DAY_SQL, GROUP_START_SQL, PAGE_FROM, RUN_SQL, filters, where_sql};
 use super::{SqliteCatalog, storage};
 
 /// One row per series and per photo without one, in the order of
-/// `query::order_by`: photos of a series follow each other there, and what
+/// `Order::Series`: photos of a series follow each other there, and what
 /// orders them within it plays no part here.
 fn groups(conn: &Connection, query: &PhotoQuery) -> Result<Vec<PhotoGroup>, CatalogError> {
-    let direction = match query.sort.unwrap_or_default() {
-        PhotoSort::CapturedDesc => "DESC",
-        PhotoSort::CapturedAsc => "ASC",
-        PhotoSort::ImportedDesc | PhotoSort::QualityDesc => {
-            return Err(CatalogError::Storage(
-                "photos are grouped only in capture order".into(),
-            ));
-        }
+    let Order::Series(direction) = Order::of(query) else {
+        return Err(CatalogError::Storage(
+            "photos are grouped only in capture order, series by series".into(),
+        ));
     };
+    let direction = direction.sql();
     let (clauses, values) = filters(conn, query)?;
     let sql = format!(
         "SELECT series_id, start, n, likeliness, edited,
-                (SELECT count(*) FROM series_member x WHERE x.series_id = runs.series_id)
+                (SELECT count(*) FROM series_member x WHERE x.series_id = runs.series_id), on_day
          FROM (SELECT sm.series_id AS series_id, {RUN_SQL} AS run, min({GROUP_START_SQL}) AS start,
+                      min({DAY_SQL}) AS on_day,
                       count(*) AS n, max(sm.likeliness) AS likeliness,
                       coalesce(max(sm.edited), 0) AS edited
                {PAGE_FROM} {} GROUP BY sm.series_id IS NULL, {RUN_SQL}) runs
-         ORDER BY start IS NULL, start {direction},
+         ORDER BY on_day IS NULL, on_day {direction}, start {direction},
                   CASE WHEN start IS NULL THEN run END {direction}, run",
         where_sql(&clauses)
     );
@@ -44,9 +43,7 @@ fn groups(conn: &Connection, query: &PhotoQuery) -> Result<Vec<PhotoGroup>, Cata
             let count = row.get(2)?;
             Ok(PhotoGroup {
                 series_id,
-                day: start
-                    .as_deref()
-                    .map(|s| s.get(..10).unwrap_or(s).to_owned()),
+                day: row.get(6)?,
                 count,
                 size: if series_id.is_some() {
                     row.get(5)?

@@ -54,6 +54,8 @@ struct State {
 
 mod people;
 pub use people::MemoryPeople;
+mod projects;
+pub use projects::MemoryProjects;
 
 /// In-memory file system with failure injection. Paths are absolute.
 #[derive(Default)]
@@ -441,6 +443,8 @@ pub struct MemoryCatalog {
     /// Photos in series made by hand → key.
     pub series_assignments: Mutex<std::collections::BTreeMap<PhotoId, i64>>,
     pub series: Mutex<Vec<crate::ports::catalog::StoredSeries>>,
+    /// The day each photo belongs to.
+    pub days: Mutex<HashMap<PhotoId, chrono::NaiveDate>>,
     pub best_choices: Mutex<Vec<PhotoId>>,
     /// Combined scores and AI signals.
     pub scores: Mutex<HashMap<PhotoId, crate::ports::catalog::PhotoScore>>,
@@ -659,6 +663,15 @@ impl PhotoCatalog for MemoryCatalog {
     ) -> Result<Vec<crate::library::PhotoGroup>, CatalogError> {
         Err(CatalogError::Storage(
             "groups are tested against SQLite".into(),
+        ))
+    }
+
+    fn calendar_days(
+        &self,
+        _query: &crate::library::PhotoQuery,
+    ) -> Result<Vec<crate::library::CalendarDay>, CatalogError> {
+        Err(CatalogError::Storage(
+            "days are tested against SQLite".into(),
         ))
     }
 
@@ -942,6 +955,7 @@ impl PhotoCatalog for MemoryCatalog {
             .map(|p| crate::ports::catalog::SeriesPhoto {
                 id: p.id,
                 captured: p.metadata.captured_at.map(|t| t.local),
+                utc_offset: p.metadata.captured_at.and_then(|t| t.offset),
                 gps: p.metadata.gps,
                 exposure: p.metadata.exposure,
             })
@@ -1008,6 +1022,11 @@ impl PhotoCatalog for MemoryCatalog {
         series: &[crate::ports::catalog::StoredSeries],
     ) -> Result<(), CatalogError> {
         *self.series.lock().unwrap() = series.to_vec();
+        Ok(())
+    }
+
+    fn replace_days(&self, days: &[(PhotoId, chrono::NaiveDate)]) -> Result<(), CatalogError> {
+        *self.days.lock().unwrap() = days.iter().copied().collect();
         Ok(())
     }
 
@@ -1542,6 +1561,7 @@ impl crate::ports::sidecars::SidecarStore for MemorySidecars {
 /// Everything a test needs, with handles to inspect afterwards.
 pub struct TestWorld {
     pub people: Arc<MemoryPeople>,
+    pub projects: Arc<MemoryProjects>,
     pub fs: Arc<MemFs>,
     pub settings: Arc<MemorySettings>,
     pub catalog: Arc<MemoryCatalog>,
@@ -1707,6 +1727,7 @@ impl TestWorld {
         let catalog: Arc<MemoryCatalog> = Arc::default();
         Self {
             people: Arc::new(MemoryPeople::new(Arc::clone(&catalog))),
+            projects: Arc::new(MemoryProjects::new(Arc::clone(&catalog))),
             decoder: Arc::new(decoder),
             sidecars: Arc::default(),
             pixels: Arc::default(),
@@ -1756,6 +1777,7 @@ impl TestWorld {
             models: Vec::new(),
             model_store: Arc::new(MemoryModelStore::default()),
             people_store: self.people.clone(),
+            project_store: self.projects.clone(),
             pipeline_store: self.pipeline.clone(),
             watcher: self.watcher.clone(),
             critic: self.critic.clone(),

@@ -21,6 +21,8 @@ export class LibrarySearch {
   text = $state("");
   error = $state<string | null>(null);
   searching = $state(false);
+  /** The photos found, best first; `null` without a search. */
+  found = $state.raw<number[] | null>(null);
   private run = 0;
 
   constructor(
@@ -36,19 +38,26 @@ export class LibrarySearch {
     if (!text) {
       this.error = null;
       this.searching = false;
+      this.found = null;
       return this.target.setFilter(query);
     }
     this.searching = true;
     try {
-      const found = await this.api.searchPhotos(text);
+      const results = await this.api.searchPhotos(text);
       if (run !== this.run) return;
       this.error = null;
+      const ids = results.map((r) => r.photo_id);
+      this.found = ids;
       await this.target.setFilter(query, {
-        ids: found.map((f) => f.photo_id),
+        ids,
         label: this.heading(text),
       });
     } catch (e) {
-      if (run === this.run) this.error = ApiError.from(e).message;
+      if (run !== this.run) return;
+      this.error = ApiError.from(e).message;
+      // Not the photos of an earlier search or view.
+      this.found = null;
+      await this.target.setFilter(query);
     } finally {
       if (run === this.run) this.searching = false;
     }

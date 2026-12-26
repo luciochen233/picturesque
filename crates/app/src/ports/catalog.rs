@@ -11,7 +11,7 @@ use picturesque_core::photo::{NewPhoto, Photo, PhotoId};
 use picturesque_core::ranking::Ranked;
 use picturesque_core::series::{EditLevel, SeriesEdit, Subject};
 
-use crate::library::{PhotoFacets, PhotoGroup, PhotoPage, PhotoQuery};
+use crate::library::{CalendarDay, PhotoFacets, PhotoGroup, PhotoPage, PhotoQuery};
 
 /// A media file of a reject that was deleted for good, remembered by its
 /// hash so that importing it again is skipped (ADR-0018).
@@ -113,6 +113,8 @@ pub struct SeriesPhoto {
     pub id: PhotoId,
     /// Local capture time.
     pub captured: Option<chrono::NaiveDateTime>,
+    /// UTC offset of the capture time, when known.
+    pub utc_offset: Option<chrono::FixedOffset>,
     pub gps: Option<GeoPoint>,
     pub exposure: Exposure,
 }
@@ -170,9 +172,13 @@ pub trait PhotoCatalog: Send + Sync {
     fn facets(&self, filter: Option<&PhotoQuery>) -> Result<PhotoFacets, CatalogError>;
 
     /// The photos matching `query` (already validated, sorted by capture
-    /// time) as runs that belong together, in the order of
+    /// time and not `flat`) as runs that belong together, in the order of
     /// [`Self::query`]; its cursor and page size are ignored.
     fn groups(&self, query: &PhotoQuery) -> Result<Vec<PhotoGroup>, CatalogError>;
+
+    /// The days with photos matching `query` (already validated), newest
+    /// first, each with its best photo; undated photos are in none.
+    fn calendar_days(&self, query: &PhotoQuery) -> Result<Vec<CalendarDay>, CatalogError>;
 
     /// Photos per camera, lens and camera focal length, by decision.
     fn gear_usage(&self) -> Result<crate::stats::GearUsage, CatalogError>;
@@ -265,7 +271,8 @@ pub trait PhotoCatalog: Send + Sync {
         analyzer: AnalyzerId,
     ) -> Result<Vec<(PhotoId, serde_json::Value)>, CatalogError>;
 
-    /// Every photo's capture time, GPS position and exposure settings.
+    /// Every photo's capture time with its UTC offset, GPS position and
+    /// exposure settings.
     fn series_photos(&self) -> Result<Vec<SeriesPhoto>, CatalogError>;
 
     /// The user's series corrections.
@@ -289,6 +296,10 @@ pub trait PhotoCatalog: Send + Sync {
 
     /// Replaces all series: the leaves of every group.
     fn replace_series(&self, series: &[StoredSeries]) -> Result<(), CatalogError>;
+
+    /// Sets the day each of these photos belongs to; other photos' are
+    /// removed. All or none.
+    fn replace_days(&self, days: &[(PhotoId, chrono::NaiveDate)]) -> Result<(), CatalogError>;
 
     /// The leaf a photo belongs to.
     fn series_of(&self, id: PhotoId) -> Result<Option<StoredSeries>, CatalogError>;

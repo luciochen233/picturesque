@@ -25,15 +25,34 @@ export interface Gear {
   focal?: number;
 }
 
-/** A little-endian TIFF block with the IFD0 and Exif IFD tags of `gear`. */
-function exifBlock(gear: Gear): Buffer {
+/** When and where a test photo was taken, written into its EXIF. */
+export interface Taken {
+  /** The camera's local time, `YYYY-MM-DDTHH:MM:SS`. */
+  at: string;
+  /** Its offset from UTC, such as `+09:00`. */
+  offset?: string;
+  /** Latitude and longitude in degrees. */
+  gps?: [latitude: number, longitude: number];
+}
+
+/** A little-endian TIFF block with the IFD0, Exif and GPS tags of `gear`
+ * and `taken`. */
+function exifBlock(gear: Partial<Gear>, taken?: Taken): Buffer {
   type Entry = { tag: number; type: number; count: number; data: Buffer };
   const ascii = (tag: number, text: string): Entry => {
     const data = Buffer.from(`${text}\0`, "latin1");
     return { tag, type: 2, count: data.length, data };
   };
-  const ifd0: Entry[] = [ascii(0x010f, gear.make), ascii(0x0110, gear.model)];
+  // Entries go in the order of their tags.
+  const ifd0: Entry[] = [];
+  if (gear.make) ifd0.push(ascii(0x010f, gear.make));
+  if (gear.model) ifd0.push(ascii(0x0110, gear.model));
   const exif: Entry[] = [];
+  if (taken) {
+    const at = taken.at.replace("T", " ").replace(/-/g, ":");
+    exif.push(ascii(0x9003, at));
+    if (taken.offset) exif.push(ascii(0x9011, taken.offset));
+  }
   if (gear.focal !== undefined) {
     const data = Buffer.alloc(8);
     data.writeUInt32LE(Math.round(gear.focal * 10), 0);
@@ -41,12 +60,37 @@ function exifBlock(gear: Gear): Buffer {
     exif.push({ tag: 0x920a, type: 5, count: 1, data });
   }
   if (gear.lens) exif.push(ascii(0xa434, gear.lens));
+  const gps: Entry[] = [];
+  /** Degrees, minutes and seconds, as rationals. */
+  const angle = (tag: number, degrees: number): Entry => {
+    const data = Buffer.alloc(24);
+    const hundredths = Math.round(Math.abs(degrees) * 360_000);
+    const parts = [
+      [Math.floor(hundredths / 360_000), 1],
+      [Math.floor((hundredths % 360_000) / 6000), 1],
+      [hundredths % 6000, 100],
+    ];
+    parts.flat().forEach((n, i) => data.writeUInt32LE(n, i * 4));
+    return { tag, type: 5, count: 3, data };
+  };
+  if (taken?.gps) {
+    const [latitude, longitude] = taken.gps;
+    gps.push(
+      ascii(1, latitude < 0 ? "S" : "N"),
+      angle(2, latitude),
+      ascii(3, longitude < 0 ? "W" : "E"),
+      angle(4, longitude),
+    );
+  }
 
   const ifdSize = (n: number) => 2 + n * 12 + 4;
-  // Header, IFD0 (with the Exif pointer), Exif IFD, then long values.
+  // Header, IFD0 (with the pointers to the others), Exif IFD, GPS IFD when
+  // there is one, then long values.
   const ifd0At = 8;
-  const exifAt = ifd0At + ifdSize(ifd0.length + 1);
-  let dataAt = exifAt + ifdSize(exif.length);
+  const pointers = gps.length > 0 ? 2 : 1;
+  const exifAt = ifd0At + ifdSize(ifd0.length + pointers);
+  const gpsAt = exifAt + ifdSize(exif.length);
+  let dataAt = gpsAt + (gps.length > 0 ? ifdSize(gps.length) : 0);
   const out: Buffer[] = [Buffer.from("II*\0"), Buffer.alloc(4)];
   out[1]!.writeUInt32LE(ifd0At, 0);
   const extra: Buffer[] = [];
@@ -67,13 +111,16 @@ function exifBlock(gear: Gear): Buffer {
     });
     return head;
   };
-  const pointer = Buffer.alloc(4);
-  pointer.writeUInt32LE(exifAt, 0);
-  out.push(
-    ifd([...ifd0, { tag: 0x8769, type: 4, count: 1, data: pointer }]),
-    ifd(exif),
-    ...extra,
-  );
+  const pointer = (tag: number, to: number): Entry => {
+    const data = Buffer.alloc(4);
+    data.writeUInt32LE(to, 0);
+    return { tag, type: 4, count: 1, data };
+  };
+  ifd0.push(pointer(0x8769, exifAt));
+  if (gps.length > 0) ifd0.push(pointer(0x8825, gpsAt));
+  out.push(ifd(ifd0), ifd(exif));
+  if (gps.length > 0) out.push(ifd(gps));
+  out.push(...extra);
   return Buffer.concat(out);
 }
 
@@ -82,7 +129,15 @@ function exifBlock(gear: Gear): Buffer {
  * lens and focal length).
  */
 export function jpegWithGear(seed: number, gear: Gear): Buffer {
-  const tiff = exifBlock(gear);
+  return withExif(seed, exifBlock(gear));
+}
+
+/** Like `jpeg(seed)`, with when and where it was taken in its EXIF. */
+export function jpegTaken(seed: number, taken: Taken): Buffer {
+  return withExif(seed, exifBlock({}, taken));
+}
+
+function withExif(seed: number, tiff: Buffer): Buffer {
   const app1 = Buffer.alloc(4);
   app1.writeUInt16BE(0xffe1, 0);
   app1.writeUInt16BE(2 + 6 + tiff.length, 2);

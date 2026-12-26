@@ -8,26 +8,38 @@
     notice: string | null;
     /** What went wrong, or `null`. */
     error: string | null;
+    /** Why a key did nothing, or `null`. */
+    hint?: string | null;
     /** A change is under way. */
     working: boolean;
+    /** Above the loupe, which covers the timeline. */
+    raised?: boolean;
     onundo: () => void;
     onclose: () => void;
   }
 
-  let { notice, error, working, onundo, onclose }: Props = $props();
+  let {
+    notice,
+    error,
+    hint = null,
+    working,
+    raised = false,
+    onundo,
+    onclose,
+  }: Props = $props();
 </script>
 
 <!-- Always there, so that screen readers announce what appears in it. -->
-<div class="place" role="status" aria-live="polite">
+<div class="place" class:raised role="status" aria-live="polite">
   {#if working}
     <div class="notice working" data-testid="regroup-working">
       {t("group.working")}
     </div>
-  {:else if error ?? notice}
+  {:else if error ?? notice ?? hint}
     <div class="notice" class:error data-testid="regroup-notice">
       {#if error}<Icon name="exclamation-triangle" />{/if}
-      <span>{error ?? notice}</span>
-      {#if !error}
+      <span>{error ?? notice ?? hint}</span>
+      {#if notice && !error}
         <button onclick={onundo} data-testid="regroup-undo"
           ><Icon name="arrow-uturn-left" /> {t("common.undo")}</button
         >
@@ -53,6 +65,13 @@
     justify-content: center;
     padding: 0 1rem;
     pointer-events: none;
+  }
+
+  /* Clear of the loupe's ribbon and bar. */
+  .place.raised {
+    position: fixed;
+    bottom: 9.5rem;
+    z-index: 12;
   }
 
   .notice {

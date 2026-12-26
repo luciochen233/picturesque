@@ -8,6 +8,7 @@ use crate::export::ExportStatus;
 use crate::models::ModelView;
 use crate::originals::OriginalsStatus;
 use crate::pipeline::PipelineStatus;
+use crate::projects::ProjectsStatus;
 use crate::reject_delete::RejectDeleteStatus;
 use crate::series::SeriesStatus;
 use crate::sidecars::SidecarStatus;
@@ -20,6 +21,8 @@ use crate::sidecars::SidecarStatus;
 pub enum AppEvent {
     AnalysisProgress(AnalysisStatus),
     SeriesChanged(SeriesStatus),
+    /// Projects were guessed again, and some changed.
+    ProjectsChanged(ProjectsStatus),
     ModelProgress(ModelView),
     ExportProgress(ExportStatus),
     OriginalsProgress(OriginalsStatus),

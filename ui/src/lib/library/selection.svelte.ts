@@ -66,6 +66,12 @@ export interface ClickKeys {
   toggle?: boolean;
 }
 
+/** The keys held during a click. */
+export const keysOf = (e: MouseEvent): ClickKeys => ({
+  shift: e.shiftKey,
+  toggle: e.ctrlKey || e.metaKey,
+});
+
 /** The positions from `from` to `to`, both included. */
 function* between(from: number, to: number): Iterable<number> {
   for (let i = from; i <= to; i++) yield i;

@@ -3,9 +3,15 @@ import type { Culling, Decided } from "./culling.svelte";
 import { fieldOf, flagForKey, typesText } from "./keys";
 import type { Layout } from "./layout";
 import type { LibraryCursor } from "./library-cursor.svelte";
+import {
+  LIBRARY_VIEWS,
+  type LibraryViewName,
+  type LibraryViews,
+} from "./library-views.svelte";
 import type { Regroup } from "./regroup.svelte";
 import type { Selection } from "./selection.svelte";
 import type { SeriesActions } from "./series-actions.svelte";
+import type { SeriesCut } from "./series-cut.svelte";
 
 /** What the library's keys act on. */
 export interface KeyScope {
@@ -14,6 +20,8 @@ export interface KeyScope {
   culling: Culling;
   series: SeriesActions;
   regroup: Regroup;
+  cut: SeriesCut;
+  views: LibraryViews;
   layout: Layout | undefined;
   /** Index of the first photo on screen. */
   firstVisible: number;
@@ -89,9 +97,38 @@ function browse(e: KeyboardEvent, scope: KeyScope): boolean {
       void regroup.mergeSelected();
       return true;
     case "Escape":
+      // With nothing left to clear, out of the opened day or project.
+      if (selection.size === 0 && !regroup.said && scope.views.back())
+        return true;
       regroup.dismiss();
   }
   return cursor.navigate(e.key, e.shiftKey, scope.layout);
+}
+
+/** S and J: splits the series before the current photo, or joins it to the
+ * photo before it. (With Shift they are about poses.) */
+function cutOrJoin(e: KeyboardEvent, { cut }: KeyScope): boolean {
+  const key = e.key.toLowerCase();
+  if (e.shiftKey || (key !== "s" && key !== "j")) return false;
+  if (!e.repeat) void (key === "s" ? cut.split() : cut.join());
+  return true;
+}
+
+/** The view that Ctrl/Cmd and a digit show. Where digits need Shift, the
+ * place of the key counts. */
+function viewFor(e: KeyboardEvent): LibraryViewName | undefined {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return undefined;
+  const digit = /^\d$/.test(e.key) ? e.key : e.code.replace("Digit", "");
+  return LIBRARY_VIEWS[Number(digit) - 1];
+}
+
+/** The keys of the calendar and the projects themselves: the photos are not
+ * on screen, so nothing may happen to them. */
+function overview(e: KeyboardEvent, scope: KeyScope): boolean {
+  if (e.ctrlKey || e.metaKey) return /^[zy]$/i.test(e.key) && cull(e, scope);
+  if (e.altKey || e.key !== "/") return false;
+  scope.focusSearch();
+  return true;
 }
 
 /**
@@ -102,14 +139,27 @@ function browse(e: KeyboardEvent, scope: KeyScope): boolean {
 export function libraryKey(e: KeyboardEvent, scope: KeyScope): boolean {
   const mod = e.ctrlKey || e.metaKey;
   const inLoupe = scope.cursor.loupe !== null;
+  const { browsing } = scope.views;
+  const view = inLoupe ? undefined : viewFor(e);
+  if (view) {
+    // Held down, it must not open and leave a day in turns.
+    if (!e.repeat) scope.views.show(view);
+    return true;
+  }
   if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") {
     if (typesText(e.target)) return false;
-    // Also in the loupe, where the page's text must not get selected.
-    if (!inLoupe) void scope.cursor.selectAll();
+    // Also where there are no photos to select, as in the loupe: the page's
+    // text must not get selected.
+    if (!inLoupe && browsing) void scope.cursor.selectAll();
     return true;
   }
   if (fieldOf(e.target)) return false;
+  if (!browsing) return overview(e, scope);
   if (cull(e, scope)) return true;
   if (mod || e.altKey) return false;
-  return scope.series.key(e.key, e.shiftKey) || (!inLoupe && browse(e, scope));
+  return (
+    cutOrJoin(e, scope) ||
+    scope.series.key(e.key, e.shiftKey) ||
+    (!inLoupe && browse(e, scope))
+  );
 }

@@ -30,3 +30,5 @@ reused; superseded decisions stay in place and link to their replacement.
    0021-library-wide-people
    0022-naming-and-merging-people
    0023-smart-series
+   0024-days
+   0025-projects

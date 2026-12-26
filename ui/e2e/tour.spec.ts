@@ -14,7 +14,7 @@ test("tours the library once, and again from Settings", async ({
 
   await page.goto("/");
   const tour = page.getByTestId("tour");
-  await expect(tour).toContainText("1 of 7");
+  await expect(tour).toContainText("1 of 8");
   await expect(tour).toContainText("Your photos");
   await expect(page.getByTestId("tour-highlight")).toBeVisible();
 
@@ -33,9 +33,12 @@ test("tours the library once, and again from Settings", async ({
 
   // Arrow keys and buttons move through it; the library ignores them.
   await page.keyboard.press("ArrowRight");
+  await expect(tour).toContainText("Four ways to look");
+  await expect(page.getByTestId("tour-highlight")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
   await expect(tour).toContainText("Pick, reject, rate");
   await expect(page.getByTestId("loupe")).toHaveCount(0);
-  for (let i = 2; i < 7; i++) {
+  for (let i = 3; i < 8; i++) {
     await page.getByTestId("tour-next").click();
     await expect.poll(onScreen).toBe(true);
   }
@@ -59,7 +62,7 @@ test("tours the library once, and again from Settings", async ({
     .getByRole("button", { name: "Settings" })
     .click();
   await page.getByTestId("open-tour").click();
-  await expect(tour).toContainText("1 of 7");
+  await expect(tour).toContainText("1 of 8");
   await page.keyboard.press("Escape");
   await expect(tour).toBeHidden();
 });
