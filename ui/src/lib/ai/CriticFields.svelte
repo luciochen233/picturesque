@@ -114,7 +114,7 @@
           value="builtin"
           data-testid="critic-builtin"
         />
-        <T key="critic.builtin" />
+        <span><T key="critic.builtin" /></span>
       </label>
       <label class="inline">
         <input
@@ -123,11 +123,13 @@
           value="server"
           data-testid="critic-use-server"
         />
-        {t("critic.serverBefore")}<a
-          href="https://ollama.com"
-          target="_blank"
-          rel="noreferrer">Ollama</a
-        >{t("critic.serverAfter")}
+        <span
+          >{t("critic.serverBefore")}<a
+            href="https://ollama.com"
+            target="_blank"
+            rel="noreferrer">Ollama</a
+          >{t("critic.serverAfter")}</span
+        >
       </label>
     </div>
   {/if}

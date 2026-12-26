@@ -77,8 +77,7 @@ export const en = {
   "settings.showTour": "Show the culling tour",
   "settings.runSetup": "Run setup again",
   "settings.language": "Language",
-  "settings.languageHint":
-    "Applies at once, on this computer. Messages from the photo engine stay in English.",
+  "settings.languageHint": "Applies at once, on this computer.",
   "settings.inFolder":
     "You are culling <code>{folder}</code> in place. The library folder and its folder structure apply when you go back to the library; every other setting applies everywhere.",
   "settings.libraryFolder": "Library folder (output)",

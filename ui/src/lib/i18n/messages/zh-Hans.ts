@@ -75,7 +75,7 @@ export const zhHans: Catalog = {
   "settings.showTour": "显示选片导览",
   "settings.runSetup": "重新运行设置向导",
   "settings.language": "语言",
-  "settings.languageHint": "立即生效，仅限这台电脑。照片引擎的消息仍为英文。",
+  "settings.languageHint": "立即生效，仅限这台电脑。",
   "settings.inFolder":
     "你正在 <code>{folder}</code> 中就地选片。图库文件夹及其文件夹结构在你返回图库后才适用；其他设置在所有地方都适用。",
   "settings.libraryFolder": "图库文件夹（输出）",
@@ -567,7 +567,7 @@ export const zhHans: Catalog = {
   "library.emptyHint": "添加一个导入文件夹，其中的新照片会自动导入。",
   "library.addImport": "添加导入文件夹",
   "library.filters": "筛选",
-  "library.searchPlaceholder": "描述一张照片…（/）",
+  "library.searchPlaceholder": "用英文描述照片…（/）",
   "library.searchLabel": "按描述搜索照片",
   "library.searchTitle":
     "搜索会根据画面内容查找照片，例如“黑色的狗”，不会查找文件名。",
@@ -1244,7 +1244,7 @@ export const zhHans: Catalog = {
   "critic.rule.countFailed": "无法统计照片：{error}",
   "critic.language": "点评语言",
   "critic.languageApp": "与应用相同（{name}）",
-  "critic.languageHint": "已有的点评保持原样，直到你重新点评。",
+  "critic.languageHint": "已有的点评保持原样，直到你再次点评。",
   "critic.translate": "在后台同时翻译已有的点评",
   "critic.rubric": "评判内容：自定义点评标准（可选）",
   "critic.rubricHint":
@@ -1262,7 +1262,7 @@ export const zhHans: Catalog = {
   "background.full": "全速",
   "background.enable": "在后台点评照片",
   "background.hint":
-    "有意放慢速度：每条点评约需 10–20 秒，因此数千张照片需要好几天。会优先处理你最好的照片；已排除的照片会跳过。",
+    "有意放慢速度：每条点评约需 15–30 秒，因此数千张照片需要好几天。会优先处理你最好的照片；已排除的照片会跳过。",
   "background.off": {
     other: "已关闭：下方设为运行的 {count} 种风格会等到你开启此项后再运行。",
   },
