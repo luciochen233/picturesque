@@ -1,12 +1,13 @@
 //! What the app is working on right now, for the tray icon.
 //!
 //! Folds the progress events into one line ("Importing 120 of 900") and
-//! a busy flag. The shell decides what to do with them: hide the window
-//! instead of quitting while there is work, show the line in the tray.
+//! whether work is left. The shell decides what to do with them: stay in the
+//! tray without a window while work is left, show the line there.
 
 use std::sync::Mutex;
 
 use crate::analysis::AnalysisStatus;
+use crate::background::PauseReason;
 use crate::critic::background::BackgroundCritiqueStatus;
 use crate::export::{ExportState, ExportStatus};
 use crate::models::{ModelState, ModelView};
@@ -58,6 +59,18 @@ impl WorkTracker {
     pub fn busy(&self) -> bool {
         self.summary().is_some()
     }
+
+    /// One line about work that waits for something that passes by itself
+    /// (an idle computer, for example), or `None`.
+    pub fn waiting(&self) -> Option<String> {
+        self.0.lock().expect("work lock").waiting()
+    }
+
+    /// Whether the app has something left to do without the user: running
+    /// work, and work that will start by itself.
+    pub fn left(&self) -> bool {
+        self.busy() || self.waiting().is_some()
+    }
 }
 
 impl Latest {
@@ -66,6 +79,28 @@ impl Latest {
         if m.state == ModelState::Downloading {
             self.downloads.push((m.id.clone(), m.name.clone()));
         }
+    }
+
+    fn waiting(&self) -> Option<String> {
+        // `None` too: about to start, or between two photos.
+        let starts = |paused: &Option<PauseReason>| paused.as_ref().is_none_or(PauseReason::passes);
+        let because = |paused: &Option<PauseReason>| {
+            paused.as_ref().map_or(String::new(), |p| format!(": {p}"))
+        };
+        if let Some(a) = &self.analysis
+            && a.analyzed < a.total
+            && starts(&a.paused)
+        {
+            return Some(format!("Analysis waits{}", because(&a.paused)));
+        }
+        if let Some(c) = &self.critique
+            && c.enabled
+            && c.missing + c.stale > c.failed
+            && starts(&c.paused)
+        {
+            return Some(format!("Critiques wait{}", because(&c.paused)));
+        }
+        None
     }
 
     fn summary(&self) -> Option<String> {
@@ -123,7 +158,6 @@ impl Latest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::background::PauseReason;
     use crate::pipeline::ActiveJob;
     use crate::ports::pipeline::JobStage;
 
@@ -243,6 +277,42 @@ mod tests {
         let mut waiting = analysis(true, 1, 3);
         waiting.paused = Some(PauseReason::Battery);
         assert!(!seen(&[AppEvent::AnalysisProgress(waiting)]).busy());
+    }
+
+    #[test]
+    fn work_that_will_start_by_itself_is_left() {
+        let idle = Some(PauseReason::InUse { minutes: 15 });
+        let paused = |paused: Option<PauseReason>, critiqued| {
+            let status = BackgroundCritiqueStatus {
+                paused,
+                ..critique(false, critiqued, 3)
+            };
+            seen(&[AppEvent::BackgroundCritiqueProgress(status)])
+        };
+        let t = paused(idle.clone(), 1);
+        assert!(t.left() && !t.busy());
+        assert_eq!(
+            t.waiting().as_deref(),
+            Some("Critiques wait: nobody must use the computer for 15 minutes")
+        );
+        // Between two critiques.
+        assert!(paused(None, 1).left());
+        // All written.
+        assert!(!paused(None, 3).left());
+        // Nothing happens before the user does something.
+        assert!(!paused(Some(PauseReason::Battery), 1).left());
+        assert!(!paused(Some(PauseReason::problem("no model")), 1).left());
+
+        // What failed is not tried again.
+        let failed = BackgroundCritiqueStatus {
+            failed: 2,
+            ..critique(false, 1, 3)
+        };
+        assert!(!seen(&[AppEvent::BackgroundCritiqueProgress(failed)]).left());
+
+        let mut waits = analysis(false, 1, 3);
+        waits.paused = idle;
+        assert!(seen(&[AppEvent::AnalysisProgress(waits)]).left());
     }
 
     #[test]

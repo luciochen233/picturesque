@@ -84,11 +84,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to start Picturesque")
         .run(|app, event| {
-            // Decisions made in the last moments still reach their sidecars.
-            if let RunEvent::Exit = event
-                && let Some(host) = app.try_state::<Arc<Host>>()
-            {
-                host.shutdown();
+            match event {
+                // The last window is gone (no code: nobody asked to quit).
+                RunEvent::ExitRequested {
+                    code: None, api, ..
+                } if tray::stays(app) => api.prevent_exit(),
+                // The Dock icon was clicked, or the app opened again.
+                #[cfg(target_os = "macos")]
+                RunEvent::Reopen { .. } => tray::show_window(app),
+                // Decisions made in the last moments still reach their
+                // sidecars.
+                RunEvent::Exit => {
+                    if let Some(host) = app.try_state::<Arc<Host>>() {
+                        host.shutdown();
+                    }
+                }
+                _ => {}
             }
         });
 }

@@ -51,6 +51,12 @@ model takes, plus 2 GB, free (built-in model only; a server takes care of
 its own). When the background critic pauses or is done, the helper process
 ends, unless the user asked it something in the last five minutes.
 
+**Without a window only while work is left.** Closing the window while work
+runs, or waits for something that passes by itself, keeps the app in the tray.
+The window and its web view are destroyed, not hidden (about 100 MB), and
+made anew on demand from the same configuration, at the same place. Once
+nothing has been left for 45 seconds, the app quits.
+
 **Reasons are data** (``PauseReason``): a kind, worded by the interface.
 
 Alternatives considered
@@ -66,5 +72,6 @@ Alternatives considered
 Consequences
 ------------
 
+- A window that comes back starts on the library, not where the user was.
 - New critiques appear only after a break; the interface says why.
 - A user who wants critiques while working turns the waiting off.

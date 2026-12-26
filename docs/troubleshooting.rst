@@ -22,8 +22,9 @@ The AppImage closes right away
      (:doc:`/getting-started/install`).
 
 Closed the window and cannot find the app
-   While a job runs, closing the window hides it to the tray. Click the
-   tray icon, or choose **Show Picturesque**; **Quit** ends the app
+   While work is left, the app goes on in the tray (on macOS, the menu bar)
+   when you close the window. Click the tray icon, or choose **Show
+   Picturesque Plus**; **Quit** ends the app
    (:doc:`/features/import`). On GNOME the tray icon needs the *AppIndicator
    and KStatusNotifierItem Support* extension; without it, end the
    Picturesque process and start it again. Jobs resume from where they

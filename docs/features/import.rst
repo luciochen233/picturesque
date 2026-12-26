@@ -100,15 +100,21 @@ Working in the tray
 
 Picturesque puts an icon in the system tray. Its menu has a status line
 that names what the app is doing (for example *Importing 120 of 900*,
-*Analyzing 4 of 10*, *Exporting*, *Downloading a model*), **Show
+*Analyzing 4 of 10*, *Exporting*, *Downloading a model*) or waits for,
+**Show
 Picturesque** and **Quit**; the tooltip shows the same line and a left
 click brings the window back.
 
-When you close the window while such a job is running, the window is
-hidden instead and the job carries on. It stays in the tray after the job
-ends, so the finish is never lost; choose **Quit** when you are done. When
-nothing is running, closing the window quits the app as usual. A job that
-waits for a reason, such as a missing library folder, does not count.
+When you close the window while work is left, the app carries on in the
+tray and quits by itself, about a minute after everything is done. Work that
+waits for the computer to be idle (:ref:`features-background-idle`) counts as
+left; work that waits for you, such as a missing library folder or a computer
+on battery, does not. When nothing is left, closing the window quits the app
+as usual. On macOS the icon is in the menu bar, and a click on the Dock icon
+brings the window back too.
+
+The closed window takes no memory. It comes back where it was, on the
+**Library** tab.
 
 If the system shows no tray, closing the window always quits. GNOME needs
 the *AppIndicator and KStatusNotifierItem Support* extension to show tray
