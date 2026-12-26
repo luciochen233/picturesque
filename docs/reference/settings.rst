@@ -14,7 +14,8 @@ follows the system language and can be chosen in Settings, under
 **Language**, which applies at once. The choice is stored on this computer
 only, not in the settings file; the settings know the language in use
 (``language``, a BCP 47 code such as ``en`` or ``zh-Hans``), because
-the tray is written in it.
+critiques and the tray are written in it. Critiques may have a language of
+their own, see :ref:`reference-settings-critic`.
 
 .. _reference-settings-library-root:
 
@@ -190,12 +191,14 @@ Photo critiques from a local vision-language model
 (:ref:`features-ai-critique`). In the app: **Settings → AI critic**.
 
 :Type: object with ``enabled``, ``backend``, ``server``, ``model``,
-   ``preset``, ``rubric``, ``background``, ``styles``, ``intensity``,
+   ``preset``, ``rubric``, ``background``, ``styles``, ``language``,
+   ``translate_existing``, ``intensity``,
    ``score_weight`` and ``potential_weight``
 :Default: ``{ "enabled": false, "backend": "builtin", "server":
    "http://127.0.0.1:11434/v1", "model": "qwen3-vl:4b", "preset":
    "professional", "rubric": null,
-   "background": false, "styles": […], "intensity": "gentle",
+   "background": false, "styles": […], "language": null,
+   "translate_existing": false, "intensity": "gentle",
    "score_weight": 0.25, "potential_weight": 0.15 }``, with
    ``professional`` as the only style that runs
 :Values: ``backend``: ``builtin`` (the downloaded Qwen3-VL model, run by
@@ -210,6 +213,10 @@ Photo critiques from a local vision-language model
    ``background``: write critiques in the background, one at a time, in the
    styles that run. Needs ``enabled`` (:ref:`features-ai-critique-background`).
    ``styles``: what runs for which photos, see below.
+   ``language``: what critiques are written in, a BCP 47 code; ``null`` is
+   the language of the interface (:ref:`features-ai-critique-language`).
+   ``translate_existing``: whether the background critic also translates
+   critiques that are not in that language yet.
    ``intensity``: ``gentle`` (low priority and half the processor threads;
    waits during imports and analysis and on battery) or ``full`` (full
    speed). Changing it restarts the built-in helper. ``when_idle``, from

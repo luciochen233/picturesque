@@ -67,8 +67,8 @@ the Rust backend stood out in English.
   changes in Rust does not lose its translation unnoticed.
 - The backend writes two things in another language itself, because the
   interface cannot translate them: critiques, and the tray, which is there
-  without a window. Their texts are in ``crates/app/src/language/``, one file
-  per language; a test fails when the interface has a language that the
+  without a window. What it needs for that is in
+  ``crates/app/src/language/``, one file per language; a test fails when the interface has a language that the
   backend lacks.
 - Where a language is written in more than one script, its code names the
   script, and the system's language only matches the same script.

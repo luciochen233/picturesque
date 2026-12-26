@@ -102,7 +102,7 @@ fn sends_a_small_photo_without_metadata_and_returns_the_reply() {
             background: None,
             system: "Judge it.",
             prompt: "Critique this photo.",
-            image: fixture(),
+            image: Some(fixture()),
             max_edge: 64,
             schema: &schema,
         })
@@ -147,7 +147,7 @@ fn reports_server_errors_and_absent_servers() {
         background: None,
         system: "",
         prompt: "",
-        image: fixture(),
+        image: Some(fixture()),
         max_edge: 64,
         schema: &schema,
     };
@@ -169,7 +169,7 @@ fn reports_server_errors_and_absent_servers() {
     assert!(matches!(err, CriticError::Unreachable(_)), "{err:?}");
 
     let missing = CriticRequest {
-        image: Path::new("/does/not/exist.jpg"),
+        image: Some(Path::new("/does/not/exist.jpg")),
         ..request
     };
     let err = CriticAdapter::new().ask(&missing).unwrap_err();

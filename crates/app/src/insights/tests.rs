@@ -62,7 +62,7 @@ fn critique_as(world: &TestWorld, style: CriticPreset, id: PhotoId, critique: Va
 
 /// The insights in the style the tests' critiques are in.
 fn insights(world: &TestWorld) -> LibraryInsights {
-    library_insights(&*world.catalog, CriticPreset::Professional).unwrap()
+    library_insights(&*world.catalog, CriticPreset::Professional, "en").unwrap()
 }
 
 /// The photos and ratings of a row.
@@ -278,7 +278,7 @@ fn backup_critiques_rate_from_zero_and_name_no_problems() {
         })
         .collect();
 
-    let i = library_insights(&*w.catalog, CriticPreset::Backup).unwrap();
+    let i = library_insights(&*w.catalog, CriticPreset::Backup, "en").unwrap();
 
     assert_eq!((i.critiques, i.with_issues), (12, 0));
     assert_eq!(i.mean_rating, Some(1.5));
@@ -307,7 +307,7 @@ fn a_photo_worth_keeping_never_could_go() {
         })
         .collect();
 
-    let i = library_insights(&*w.catalog, CriticPreset::Backup).unwrap();
+    let i = library_insights(&*w.catalog, CriticPreset::Backup, "en").unwrap();
 
     assert_eq!(row(&i.highest), [(ids[0], 10.0), (ids[1], 9.0)]);
     assert!(i.lowest.is_empty());
@@ -351,4 +351,22 @@ fn photos_that_no_longer_exist_are_left_out() {
             .iter()
             .any(|id| gone.contains(&PhotoId(*id)))
     );
+}
+
+#[test]
+fn the_example_photos_are_described_in_the_language_in_use() {
+    let stored = json!({
+        "critique": { "summary": "Warm light." },
+        "translations": { "zh-Hans": { "summary": "光线温暖。" } },
+    });
+    for (language, summary) in [
+        ("en", "Warm light."),
+        ("zh-Hans", "光线温暖。"),
+        ("uk", "Warm light."),
+    ] {
+        assert_eq!(
+            crate::critic::stored_summary(&stored, language),
+            Some(summary)
+        );
+    }
 }

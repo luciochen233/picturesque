@@ -1,10 +1,11 @@
 //! A critique as the API returns it.
 
 use serde::Serialize;
+use serde_json::Value;
 use ts_rs::TS;
 
 use super::prompt::{Critique, Fixable, Issue, rubric_key};
-use super::{CritiqueService, stored_as};
+use super::{CritiqueService, ENGLISH, stored_as, translation};
 use crate::settings::{CriticPreset, CriticSettings};
 
 /// A critique, as `get_critiques` and `critique_photo` return it.
@@ -14,6 +15,9 @@ pub struct CritiqueView {
     pub style: CriticPreset,
     /// The model that wrote it.
     pub model: String,
+    /// The language of the texts below, by BCP 47 code: English unless the
+    /// critique was translated into the language in use.
+    pub language: String,
     /// 1–10; from 0 in the `backup` style.
     pub rating: f32,
     /// The rating as 0–1.
@@ -41,35 +45,71 @@ pub struct CritiqueView {
     pub outdated: bool,
 }
 
+/// The critique in `style` among a photo's analysis results, as stored.
+fn find(results: &[(String, u32, Value)], style: CriticPreset) -> Option<&Value> {
+    let key = stored_as(style);
+    results
+        .iter()
+        .find(|(name, version, _)| *name == key.name && *version == key.version)
+        .map(|(_, _, stored)| stored)
+}
+
+/// Whether another model or rubric than `settings` say wrote it.
+fn is_outdated(stored: &Value, style: CriticPreset, settings: &CriticSettings) -> bool {
+    stored["model"] != CritiqueService::model_name(settings)
+        || stored["rubric"] != rubric_key(style, settings.rubric()).as_str()
+}
+
+/// The stored critique in `style`, unless it is outdated.
+pub(super) fn current<'a>(
+    results: &'a [(String, u32, Value)],
+    style: CriticPreset,
+    settings: &CriticSettings,
+) -> Option<&'a Value> {
+    find(results, style).filter(|stored| !is_outdated(stored, style, settings))
+}
+
 impl CritiqueView {
     /// The critique in `style` among a photo's analysis results, outdated
-    /// when written otherwise than `settings` say.
+    /// when written otherwise than `settings` say; in `language` if it was
+    /// translated into it.
     pub(super) fn stored(
-        results: &[(String, u32, serde_json::Value)],
+        results: &[(String, u32, Value)],
         style: CriticPreset,
         settings: &CriticSettings,
+        language: &str,
     ) -> Option<Self> {
-        let key = stored_as(style);
-        let (_, _, stored) = results
-            .iter()
-            .find(|(name, version, _)| *name == key.name && *version == key.version)?;
-        let current = CritiqueService::model_name(settings);
-        let outdated = stored["model"] != current
-            || stored["rubric"] != rubric_key(style, settings.rubric()).as_str();
-        let model = stored["model"].as_str().unwrap_or(current);
-        let critique = serde_json::from_value(stored["critique"].clone()).ok()?;
+        Self::of(find(results, style)?, style, settings, language)
+    }
+
+    /// The same of a critique at hand.
+    pub(super) fn of(
+        stored: &Value,
+        style: CriticPreset,
+        settings: &CriticSettings,
+        language: &str,
+    ) -> Option<Self> {
+        let model = stored["model"]
+            .as_str()
+            .unwrap_or(CritiqueService::model_name(settings));
+        let english: Critique = serde_json::from_value(stored["critique"].clone()).ok()?;
+        let (critique, language) = match translation::stored(stored, language) {
+            Some(texts) => (texts.put_into(english), language),
+            None => (english, ENGLISH),
+        };
         Some(Self {
-            outdated,
-            ..Self::new(style, model, critique)
+            outdated: is_outdated(stored, style, settings),
+            ..Self::new(style, model, language, critique)
         })
     }
 
-    pub(super) fn new(style: CriticPreset, model: &str, c: Critique) -> Self {
+    pub(super) fn new(style: CriticPreset, model: &str, language: &str, c: Critique) -> Self {
         let lowest = style.lowest();
         Self {
             style,
             outdated: false,
             model: model.to_owned(),
+            language: language.to_owned(),
             score: (c.rating - lowest) / (10.0 - lowest),
             rating: c.rating,
             summary: c.summary,
@@ -101,7 +141,7 @@ mod tests {
                 "summary": "s", "rating": rating, "potential": potential }))
             .unwrap();
             assert_eq!(
-                CritiqueView::new(CriticPreset::Professional, "m", c).potential,
+                CritiqueView::new(CriticPreset::Professional, "m", "en", c).potential,
                 want
             );
         }

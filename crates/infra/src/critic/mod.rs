@@ -24,6 +24,17 @@ impl CriticAdapter {
     }
 }
 
+/// The request's image as a small JPEG in base64.
+fn encoded(r: &CriticRequest<'_>) -> Result<Option<String>, CriticError> {
+    r.image
+        .map(|image| {
+            crate::images::jpeg_for_upload(image, r.max_edge)
+                .map(|jpeg| base64::encode(&jpeg))
+                .map_err(CriticError::Image)
+        })
+        .transpose()
+}
+
 impl Critic for CriticAdapter {
     fn models(&self, server: &str) -> Result<Vec<String>, CriticError> {
         self.http.models(server)
@@ -37,15 +48,14 @@ impl Critic for CriticAdapter {
         match r.backend {
             CriticBackend::Server { url, model } => self.http.ask(url, model, r),
             CriticBackend::Builtin { model, mmproj, gpu } => {
-                let jpeg = crate::images::jpeg_for_upload(r.image, r.max_edge)
-                    .map_err(CriticError::Image)?;
+                let image = encoded(r)?.unwrap_or_default();
                 let request = HelperRequest {
                     model: model.to_path_buf(),
                     mmproj: mmproj.to_path_buf(),
                     gpu,
                     system: r.system.to_owned(),
                     prompt: r.prompt.to_owned(),
-                    image: base64::encode(&jpeg),
+                    image,
                     schema: r.schema.to_string(),
                     max_tokens: 0,
                     threads: 0,

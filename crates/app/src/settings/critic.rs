@@ -27,6 +27,12 @@ pub struct CriticSettings {
     pub background: bool,
     /// Every style once, in the order of `CriticPreset::ALL`.
     pub styles: Vec<CriticStyle>,
+    /// The language of critiques, by BCP 47 code; `null` for that of the
+    /// interface. The critic judges in English and translates its text.
+    pub language: Option<String>,
+    /// The background critic also translates the critiques there are; else
+    /// they stay as they are until the user asks again.
+    pub translate_existing: bool,
     /// How hard the background critic may use the computer.
     pub intensity: CriticIntensity,
     /// How much critiques count in the aesthetic score, 0–1.
@@ -59,6 +65,8 @@ struct StoredCritic {
     rubric: Option<String>,
     background: bool,
     styles: Option<Vec<CriticStyle>>,
+    language: Option<String>,
+    translate_existing: bool,
     intensity: CriticIntensity,
     score_weight: f64,
     potential_weight: f64,
@@ -76,6 +84,8 @@ impl Default for StoredCritic {
             rubric: c.rubric,
             background: c.background,
             styles: None,
+            language: c.language,
+            translate_existing: c.translate_existing,
             intensity: c.intensity,
             score_weight: c.score_weight,
             potential_weight: c.potential_weight,
@@ -111,6 +121,8 @@ impl From<StoredCritic> for CriticSettings {
             rubric: s.rubric,
             background: s.background,
             styles,
+            language: s.language,
+            translate_existing: s.translate_existing,
             intensity: s.intensity,
             score_weight: s.score_weight,
             potential_weight: s.potential_weight,
@@ -223,6 +235,8 @@ impl Default for CriticSettings {
             rubric: None,
             background: false,
             styles: only(CriticPreset::Professional),
+            language: None,
+            translate_existing: false,
             intensity: CriticIntensity::Gentle,
             score_weight: 0.25,
             potential_weight: 0.15,

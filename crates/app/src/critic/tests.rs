@@ -169,7 +169,8 @@ fn critiques_once_and_keeps_the_critique_for_the_model_and_rubric() {
     assert!(q.system.contains("Composition: framing"));
     assert!(q.system.contains("professor of photography"));
     // The cached preview, shrunk by the adapter.
-    assert!(q.image.starts_with("/cache"), "{:?}", q.image);
+    let image = q.image.as_ref().unwrap();
+    assert!(image.starts_with("/cache"), "{image:?}");
     assert_eq!(q.max_edge, MAX_EDGE);
 
     // Stored: shown again without asking.
@@ -806,4 +807,74 @@ fn the_background_waits_for_the_memory_the_model_takes() {
     .unwrap();
     *world.computer.memory.lock().unwrap() = Some(8_000_000_000);
     assert!(matches!(step(), Step::Critiqued(..)));
+}
+
+#[test]
+fn a_critique_is_judged_in_english_and_then_translated() {
+    let (world, api, id) = setup_builtin(true);
+    let ask = |refresh: bool| {
+        let args = json!({ "photo_id": id, "refresh": refresh });
+        api.call("critique_photo", args).unwrap()
+    };
+    let language = |code| {
+        api.call("update_settings", json!({ "language": code }))
+            .unwrap()
+    };
+    let english = ask(false);
+    assert_eq!(english["language"], "en");
+
+    language("zh-Hans");
+    // It is shown as it is until the user asks again.
+    let kept = ask(false);
+    assert_eq!(kept, english);
+    assert_eq!(world.critic.asked.lock().unwrap().len(), 1);
+
+    let chinese = ask(true);
+    assert_eq!(chinese["language"], "zh-Hans");
+    assert_eq!(chinese["summary"], "「Warm light on a calm lake.」");
+    assert_eq!(chinese["strengths"][1], "「clean horizon」");
+    assert_eq!(chinese["rating"], english["rating"]);
+    assert_eq!(chinese["outdated"], false);
+    assert_eq!(shown(&api, id), chinese);
+    // The English text is kept beside it.
+    language("en");
+    assert_eq!(shown(&api, id), english);
+
+    let asked = world.critic.asked.lock().unwrap();
+    assert_eq!(asked.len(), 3);
+    // The photo is judged the same way whatever the language.
+    assert_eq!(asked[1].system, asked[0].system);
+    assert_eq!(asked[1].prompt, asked[0].prompt);
+    assert!(asked[2].image.is_none());
+    assert!(asked[2].system.contains("into Simplified Chinese"));
+    assert!(asked[2].prompt.contains("Warm light on a calm lake."));
+}
+
+#[test]
+fn a_critique_that_cannot_be_translated_stays_in_english() {
+    let (world, api, id) = setup_builtin(true);
+    api.call("update_settings", json!({ "language": "zh-Hans" }))
+        .unwrap();
+    *world.critic.translation.lock().unwrap() = Some("no JSON".into());
+    let critique = api
+        .call("critique_photo", json!({ "photo_id": id }))
+        .unwrap();
+    assert_eq!(critique["language"], "en");
+    assert_eq!(critique["summary"], "Warm light on a calm lake.");
+    assert_eq!(shown(&api, id), critique);
+}
+
+#[test]
+fn a_language_is_a_language_code() {
+    let (_world, api, _id) = setup_builtin(true);
+    for (code, valid) in [
+        ("uk", true),
+        ("zh-Hans", true),
+        ("", false),
+        ("en_US", false),
+        ("a b", false),
+    ] {
+        let result = api.call("update_settings", json!({ "language": code }));
+        assert_eq!(result.is_ok(), valid, "{code}");
+    }
 }

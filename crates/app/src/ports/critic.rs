@@ -32,7 +32,7 @@ pub struct Throttle {
     pub threads: Option<u32>,
 }
 
-/// One question about one image.
+/// One question, about one image or about a text.
 #[derive(Debug, Clone, Copy)]
 pub struct CriticRequest<'a> {
     pub backend: CriticBackend<'a>,
@@ -41,8 +41,9 @@ pub struct CriticRequest<'a> {
     /// Instructions for the model.
     pub system: &'a str,
     pub prompt: &'a str,
-    /// A cached preview JPEG; the adapter shrinks it to `max_edge`.
-    pub image: &'a Path,
+    /// A cached preview JPEG; the adapter shrinks it to `max_edge`. `None`
+    /// asks about the prompt alone.
+    pub image: Option<&'a Path>,
     pub max_edge: u32,
     /// JSON Schema the reply should follow.
     pub schema: &'a serde_json::Value,

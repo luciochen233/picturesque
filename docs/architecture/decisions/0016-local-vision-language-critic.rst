@@ -457,6 +457,32 @@ rarely.
 These photos were also used to choose between wordings, so the numbers flatter
 version 7 a little. The Commons set of the earlier versions was not used.
 
+Amendment: other languages (2026-12-26)
+---------------------------------------
+
+Critiques can be read in Simplified Chinese. The model still judges the photo
+and writes in English, with the same prompt as before; the app checks that
+text; then the model translates it, in a second request without the photo.
+
+Asking for Chinese in the first place was tried and dropped. The same model
+rated the same photos lower: of five amateur critiques written both ways, two
+had the same rating and three were 1.3 to 2.9 points lower in Chinese.
+Ratings, and the scores and suggestions made from them, must not depend on
+the language of the interface. The checks of flaws and advice
+(``prompt/tips.rs``) would also have needed the words of every language.
+
+A stored critique keeps its English text and its translations side by side
+(``translations``, by language code), so changing the language back costs
+nothing. A missing translation does not make a critique outdated: translating
+a whole library takes hours, and what the English text says is still true. The
+background critic translates existing critiques only when told to
+(``critic.translate_existing``), without judging the photos again. When a
+translation fails, the critique is kept in English.
+
+A language needs its name and a few lines on terms and tone in
+``crates/app/src/language/``. The cost is a second reply per critique, a few
+hundred tokens.
+
 Consequences
 ------------
 

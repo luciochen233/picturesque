@@ -106,7 +106,7 @@
 </script>
 
 {#snippet points(list: string[], tone: "good" | "bad", testid: string)}
-  <ul class="points {tone}" data-testid={testid}>
+  <ul class="points {tone}" lang={critique?.language} data-testid={testid}>
     {#each list as point, i (i)}
       <li>{point}</li>
     {/each}
@@ -129,7 +129,11 @@
       </select>
     </div>
     {#if critique}
-      <p class="summary" data-testid="critique-summary">
+      <p
+        class="summary"
+        lang={critique.language}
+        data-testid="critique-summary"
+      >
         <strong
           title={t(keeps ? "critique.keepRatingTitle" : "critique.ratingTitle")}
           >{t(keeps ? "critique.keepRating" : "critique.rating", {

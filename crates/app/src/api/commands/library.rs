@@ -169,7 +169,8 @@ impl Api {
                     Some(style) => style,
                     None => self.settings.get().map_err(settings_error)?.critic.preset,
                 };
-                respond(library_insights(&*self.catalog, style).map_err(catalog_error)?)
+                let language = self.critic.language().map_err(catalog_error)?.code;
+                respond(library_insights(&*self.catalog, style, language).map_err(catalog_error)?)
             }
             "library_stats" => {
                 no_args(command, &args)?;

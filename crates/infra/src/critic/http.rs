@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use picturesque_app::ports::critic::{CriticError, CriticRequest};
-use picturesque_core::base64;
 use serde_json::{Value, json};
 
 /// Listing models is quick; a server that does not answer soon is not
@@ -99,20 +98,19 @@ impl HttpCritic {
         model: &str,
         r: &CriticRequest<'_>,
     ) -> Result<String, CriticError> {
-        let jpeg =
-            crate::images::jpeg_for_upload(r.image, r.max_edge).map_err(CriticError::Image)?;
+        let mut content = vec![json!({ "type": "text", "text": r.prompt })];
+        if let Some(image) = super::encoded(r)? {
+            content.push(json!({ "type": "image_url", "image_url": {
+                "url": format!("data:image/jpeg;base64,{image}"),
+            } }));
+        }
         let request = json!({
             "model": model,
             "stream": false,
             "temperature": 0.2,
             "messages": [
                 { "role": "system", "content": r.system },
-                { "role": "user", "content": [
-                    { "type": "text", "text": r.prompt },
-                    { "type": "image_url", "image_url": {
-                        "url": format!("data:image/jpeg;base64,{}", base64::encode(&jpeg)),
-                    } },
-                ] },
+                { "role": "user", "content": content },
             ],
             "response_format": {
                 "type": "json_schema",

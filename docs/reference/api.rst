@@ -432,14 +432,17 @@ Commands
    critique in that style, or returns the stored one unless ``refresh`` or
    it is ``outdated``. The style need not run in the background, nor its
    rule take the photo. Can
-   take minutes on a CPU. Returns ``{ "style": "amateur", "model": "qwen3-vl:4b", "rating": 7.5, "score": 0.72,
+   take minutes on a CPU. Returns ``{ "style": "amateur", "model": "qwen3-vl:4b",
+   "language": "en", "rating": 7.5, "score": 0.72,
    "summary": "…", "strengths": ["…"], "weaknesses": ["…"],
    "issues": ["exposure"], "potential": 8.0, "fixable": "easy",
    "fix_steps": ["…"], "improvements": ["…"], "camera_tips": ["…"],
    "outdated": false }`` (``rating`` 1–10, or 0–10 for ``backup``;
    ``score`` the same as 0–1;
    ``outdated`` true when another model or rubric than the current
-   settings wrote it). ``issues`` are the kinds of the weaknesses
+   settings wrote it; ``language`` that of its texts, ``en`` where there is
+   no translation into the language in use). ``issues`` are the kinds of the
+   weaknesses
    (``exposure``, ``focus``, ``composition``, ``noise``, ``colour``,
    ``horizon``, ``light``, ``timing``, ``other``); ``potential`` is the
    rating (1–10, never below ``rating``) after the best editing of a RAW

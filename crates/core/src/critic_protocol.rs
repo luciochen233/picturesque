@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Asks the helper to critique one image.
+/// Asks the helper about one image, or about a text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HelperRequest {
@@ -18,7 +18,8 @@ pub struct HelperRequest {
     pub gpu: bool,
     pub system: String,
     pub prompt: String,
-    /// The image, a JPEG in base64.
+    /// The image, a JPEG in base64; empty for a question about the prompt
+    /// alone.
     pub image: String,
     /// JSON Schema the reply must follow, as JSON text.
     pub schema: String,

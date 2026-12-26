@@ -316,13 +316,28 @@ fn says_which_critiques_are_current() {
     }
     // Asked to analyze again, they stay what they are.
     c.mark_analysis_stale(None).unwrap();
-    let mut photos = c.critiques_by(style, "m", "r").unwrap();
+    let mut photos = c.critiques_by(style, "m", "r", None).unwrap();
     photos.sort_unstable();
     let photos: Vec<_> = photos
         .into_iter()
         .map(|(id, current)| (id.0, current))
         .collect();
     assert_eq!(photos, [(1, true), (2, false), (3, false), (4, false)]);
+    // One without the translation asked for is not current either.
+    let mut translated = critique("m", "r");
+    translated["translations"] = json!({ "zh-Hans": { "summary": "好" } });
+    c.store_analysis(PhotoId(2), style, &translated).unwrap();
+    for (language, current) in [
+        (None, vec![1, 2]),
+        (Some("zh-Hans"), vec![2]),
+        (Some("uk"), vec![]),
+    ] {
+        let mut photos = c.critiques_by(style, "m", "r", language).unwrap();
+        photos.retain(|(_, current)| *current);
+        photos.sort_unstable();
+        let photos: Vec<_> = photos.into_iter().map(|(id, _)| id.0).collect();
+        assert_eq!(photos, current, "{language:?}");
+    }
     let mut photos = c.analyzed_photos(style).unwrap();
     photos.sort_unstable();
     assert_eq!(photos, [1, 2, 3, 4].map(PhotoId));

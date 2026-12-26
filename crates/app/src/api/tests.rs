@@ -118,6 +118,7 @@ fn get_settings_returns_defaults() {
                     { "style": "beginner", "run": false, "photos": { "any": [] } },
                     { "style": "backup", "run": false, "photos": { "any": [] } }
                 ],
+                "language": null, "translate_existing": false,
                 "intensity": "gentle",
                 "score_weight": 0.25,
                 "potential_weight": 0.15

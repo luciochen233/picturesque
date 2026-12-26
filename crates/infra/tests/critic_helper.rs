@@ -195,7 +195,7 @@ fn critiques_a_photo_with_the_real_model() {
             background: None,
             system: "You are a photo editor. Reply with JSON only.",
             prompt: "Critique this photo.",
-            image: photo,
+            image: Some(photo),
             max_edge: 768,
             schema: &schema,
         })

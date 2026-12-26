@@ -248,6 +248,61 @@ fn waits_until_nobody_uses_the_computer() {
 }
 
 #[test]
+fn critiques_there_are_get_a_translation_only_when_asked_to() {
+    let (world, api, _ids) = setup(&[0, 1000], CriticIntensity::Full);
+    let step = || api.background_critic().step().unwrap();
+    let update = |settings| api.call("update_settings", settings).unwrap();
+    let stale = || api.background_critic().status().unwrap().stale;
+    // How often the model judged a photo, and how often it translated.
+    let asked = || {
+        let asked = world.critic.asked.lock().unwrap();
+        let judged = asked.iter().filter(|q| q.image.is_some()).count();
+        (judged, asked.len() - judged)
+    };
+    assert!(matches!(step(), Step::Critiqued(..)));
+    assert_eq!(asked(), (1, 0));
+
+    // Only the one not written yet is translated.
+    update(json!({ "language": "zh-Hans" }));
+    assert!(matches!(step(), Step::Critiqued(..)));
+    assert_eq!(step(), Step::Finished);
+    assert_eq!(asked(), (2, 1));
+
+    // Now the first one too, without judging the photo again.
+    let mut critic = world.settings.load_settings().unwrap().critic;
+    critic.translate_existing = true;
+    update(json!({ "critic": critic }));
+    assert_eq!(stale(), 1);
+    assert!(matches!(step(), Step::Critiqued(..)));
+    assert_eq!(step(), Step::Finished);
+    assert_eq!(asked(), (2, 2));
+
+    // English needs no translation, whatever the interface speaks.
+    critic.language = Some("en".into());
+    update(json!({ "critic": critic }));
+    assert_eq!(stale(), 0);
+    assert_eq!(step(), Step::Finished);
+    assert_eq!(asked(), (2, 2));
+}
+
+#[test]
+fn a_critique_whose_translation_fails_is_kept_in_english() {
+    let (world, api, ids) = setup(&[0], CriticIntensity::Full);
+    api.call("update_settings", json!({ "language": "zh-Hans" }))
+        .unwrap();
+    *world.critic.translation.lock().unwrap() = Some("no JSON".into());
+    assert!(matches!(
+        api.background_critic().step().unwrap(),
+        Step::Failed(..)
+    ));
+    assert_eq!(api.background_critic().step().unwrap(), Step::Finished);
+    let critiques = api
+        .call("get_critiques", json!({ "photo_id": ids[0] }))
+        .unwrap();
+    assert_eq!(critiques[0]["language"], "en");
+}
+
+#[test]
 fn the_model_leaves_memory_when_work_stops() {
     let (world, api, _ids) = setup(&[0, 1000], CriticIntensity::Full);
     wait_for_idle(&api);

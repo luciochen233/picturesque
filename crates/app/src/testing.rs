@@ -941,9 +941,14 @@ impl PhotoCatalog for MemoryCatalog {
         analyzer: AnalyzerId,
         model: &str,
         rubric: &str,
+        language: Option<&str>,
     ) -> Result<Vec<(PhotoId, bool)>, CatalogError> {
         let stored = self.analysis_results(analyzer)?;
-        let current = |r: &serde_json::Value| r["model"] == model && r["rubric"] == rubric;
+        let current = |r: &serde_json::Value| {
+            r["model"] == model
+                && r["rubric"] == rubric
+                && language.is_none_or(|l| r["translations"].get(l).is_some())
+        };
         Ok(stored.iter().map(|(id, r)| (*id, current(r))).collect())
     }
 
@@ -1630,6 +1635,8 @@ pub struct FakeCritic {
     pub builtin_problem: Mutex<Option<String>>,
     /// Its reply to every question.
     pub reply: Mutex<String>,
+    /// Its translation of every text; `None` puts each into 「」.
+    pub translation: Mutex<Option<String>>,
     pub asked: Mutex<Vec<Question>>,
     /// Makes `ask` fail as if the server went away after `models` answered.
     pub ask_unreachable: std::sync::atomic::AtomicBool,
@@ -1650,8 +1657,23 @@ pub struct Question {
     pub gpu: Option<bool>,
     pub system: String,
     pub prompt: String,
-    pub image: PathBuf,
+    /// `None` for a question about a text, such as a translation.
+    pub image: Option<PathBuf>,
     pub max_edge: u32,
+}
+
+/// What [`FakeCritic`] makes of the texts it is to translate: each in 「」.
+fn translated(texts: &str) -> String {
+    use serde_json::Value;
+    let mark = |text: &Value| Value::from(format!("「{}」", text.as_str().unwrap()));
+    let mut texts: Value = serde_json::from_str(texts).unwrap();
+    for value in texts.as_object_mut().unwrap().values_mut() {
+        *value = match value.as_array() {
+            Some(list) => list.iter().map(mark).collect(),
+            None => mark(value),
+        };
+    }
+    texts.to_string()
 }
 
 impl crate::ports::critic::Critic for FakeCritic {
@@ -1696,9 +1718,13 @@ impl crate::ports::critic::Critic for FakeCritic {
             gpu,
             system: r.system.into(),
             prompt: r.prompt.into(),
-            image: r.image.to_path_buf(),
+            image: r.image.map(Path::to_path_buf),
             max_edge: r.max_edge,
         });
+        if r.image.is_none() {
+            let translation = self.translation.lock().unwrap().clone();
+            return Ok(translation.unwrap_or_else(|| translated(r.prompt)));
+        }
         Ok(self.reply.lock().unwrap().clone())
     }
 

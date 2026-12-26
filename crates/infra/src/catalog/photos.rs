@@ -491,8 +491,9 @@ impl PhotoCatalog for SqliteCatalog {
         analyzer: AnalyzerId,
         model: &str,
         rubric: &str,
+        language: Option<&str>,
     ) -> Result<Vec<(PhotoId, bool)>, CatalogError> {
-        self.load_critiques_by(analyzer, model, rubric)
+        self.load_critiques_by(analyzer, model, rubric, language)
     }
 
     fn series_photos(&self) -> Result<Vec<SeriesPhoto>, CatalogError> {

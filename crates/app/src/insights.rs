@@ -13,7 +13,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::critic::prompt::Issue;
-use crate::critic::stored_as;
+use crate::critic::{stored_as, stored_summary};
 use crate::settings::CriticPreset;
 
 mod advice;
@@ -206,6 +206,7 @@ fn rated(
     style: CriticPreset,
     samples: &[Sample<Issue>],
     critiques: &BTreeMap<PhotoId, Value>,
+    language: &str,
 ) -> (Vec<RatedPhoto>, Vec<RatedPhoto>) {
     let (mut highest, mut lowest) = extremes(samples);
     if style == CriticPreset::Backup {
@@ -220,7 +221,7 @@ fn rated(
                 rating: s.rating,
                 summary: critiques
                     .get(&s.id)
-                    .and_then(|stored| stored["critique"]["summary"].as_str())
+                    .and_then(|stored| stored_summary(stored, language))
                     .unwrap_or_default()
                     .to_owned(),
             })
@@ -234,6 +235,7 @@ fn rated(
 pub fn library_insights(
     catalog: &dyn PhotoCatalog,
     style: CriticPreset,
+    language: &str,
 ) -> Result<LibraryInsights, CatalogError> {
     let photos: HashMap<_, _> = catalog
         .all_photos()?
@@ -258,7 +260,7 @@ pub fn library_insights(
         .iter()
         .filter_map(|(id, stored)| sample(style, stored, photos.get(id)?))
         .collect();
-    let (highest, lowest) = rated(style, &samples, &critiques);
+    let (highest, lowest) = rated(style, &samples, &critiques, language);
     // Ages are measured to the newest capture; without any, no photo has an
     // age, so the date used does not matter.
     let now = samples

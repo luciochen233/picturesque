@@ -6,16 +6,19 @@
 //! from the settings, and keeps the reply (a rating, a summary, strengths
 //! and weaknesses) with the photo's analysis results, together with the
 //! model and a hash of the rubric: a critique by another model or rubric is
-//! outdated. A photo has one critique per style (`CriticPreset`); only that
+//! outdated. One without a translation into the language in use is not: it
+//! stays as it is until the user asks again, or lets the background critic
+//! translate it (`critic.translate_existing`). A photo has one critique per style (`CriticPreset`); only that
 //! of the main style (`critic.preset`) counts in the scores. Critiques run
 //! one at a time.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use picturesque_core::photo::PhotoId;
-use serde_json::json;
+use picturesque_core::photo::{Photo, PhotoId};
+use serde_json::{Value, json};
 
+use crate::language::{Language, language};
 use crate::models::{CRITIC, CRITIC_MMPROJ_FILE, CRITIC_MODEL_FILE, ModelService};
 use crate::ports::catalog::{AnalyzerId, CatalogError, PhotoCatalog};
 use crate::ports::critic::{Critic, CriticBackend, CriticError, CriticRequest, Throttle};
@@ -27,6 +30,8 @@ use crate::thumbnails::{ImageSize, ThumbnailError, ThumbnailService};
 /// Ollama's OpenAI-compatible API on this computer.
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:11434/v1";
 pub const DEFAULT_MODEL: &str = "qwen3-vl:4b";
+/// The language the model judges in; the others are translations.
+const ENGLISH: &str = "en";
 /// Longest edge of the image sent: enough for composition and light, and
 /// few image tokens.
 pub const MAX_EDGE: u32 = 768;
@@ -38,6 +43,10 @@ pub const BUILTIN_MODEL: &str = "Qwen3-VL 4B (built-in)";
 
 mod status;
 pub use status::{CriticStatus, SuggestedModel, suggested};
+
+mod translation;
+pub(crate) use translation::summary as stored_summary;
+use translation::{TRANSLATIONS, Texts};
 
 mod view;
 pub use view::CritiqueView;
@@ -195,6 +204,13 @@ impl CritiqueService {
         Ok(self.settings.load_settings()?.critic)
     }
 
+    /// The language critiques are written in.
+    pub(crate) fn language(&self) -> Result<&'static Language, CatalogError> {
+        let settings = self.settings.load_settings()?;
+        let code = settings.critic.language.as_ref();
+        Ok(language(code.unwrap_or(&settings.language)))
+    }
+
     /// The model critiques are written by, as shown and stored.
     pub(crate) fn model_name(settings: &CriticSettings) -> &str {
         match settings.backend {
@@ -208,10 +224,11 @@ impl CritiqueService {
     /// another model or rubric than the current settings wrote it.
     pub fn stored(&self, id: PhotoId) -> Result<Vec<CritiqueView>, CritiqueError> {
         let settings = self.settings()?;
+        let language = self.language()?.code;
         let results = self.catalog.analysis(id)?;
         Ok(CriticPreset::main_first(settings.preset)
             .into_iter()
-            .filter_map(|style| CritiqueView::stored(&results, style, &settings))
+            .filter_map(|style| CritiqueView::stored(&results, style, &settings, language))
             .collect())
     }
 
@@ -222,8 +239,9 @@ impl CritiqueService {
         style: CriticPreset,
     ) -> Result<Option<CritiqueView>, CritiqueError> {
         let settings = self.settings()?;
+        let language = self.language()?.code;
         let results = self.catalog.analysis(id)?;
-        Ok(CritiqueView::stored(&results, style, &settings))
+        Ok(CritiqueView::stored(&results, style, &settings, language))
     }
 
     /// Critiques a photo in `style` (the main one with `None`), or returns
@@ -308,6 +326,9 @@ impl CritiqueService {
         result
     }
 
+    /// Writes the critique of a photo, in English and in the language in use.
+    /// In the background, one that only lacks the translation is not judged
+    /// again.
     fn run(
         &self,
         id: PhotoId,
@@ -316,12 +337,6 @@ impl CritiqueService {
         background: Option<Throttle>,
     ) -> Result<CritiqueView, CritiqueError> {
         let photo = self.catalog.photo(id)?.ok_or(CritiqueError::NotFound(id))?;
-        let view = self.thumbnails.pair_view().map_err(thumbnail_error(id))?;
-        let image = self
-            .thumbnails
-            .image(id, ImageSize::Preview, view)
-            .map_err(thumbnail_error(id))?;
-        let rubric = settings.rubric();
         let files = match settings.backend {
             CriticEngine::Builtin => Some(
                 self.models
@@ -342,35 +357,120 @@ impl CritiqueService {
                 model: &settings.model,
             },
         };
+        let current = match background {
+            Some(_) => view::current(&self.catalog.analysis(id)?, style, settings).cloned(),
+            None => None,
+        };
+        let judged = current.is_none();
+        let mut stored = match current {
+            Some(stored) => stored,
+            None => self.judge(&photo, style, settings, backend, background)?,
+        };
+        let language = self.language()?;
+        if language.code != ENGLISH {
+            match self.translate(&stored, language, backend, background) {
+                Ok(texts) => stored[TRANSLATIONS][language.code] = json!(texts),
+                // Better in English than not at all. In the background the
+                // failure counts, or it would be tried again at once.
+                Err(e @ CritiqueError::BadReply(_)) if background.is_some() => {
+                    if judged {
+                        self.keep(id, style, settings, &stored, language.code)?;
+                    }
+                    return Err(e);
+                }
+                Err(e) if background.is_some() => return Err(e),
+                Err(_) => {}
+            }
+        }
+        self.keep(id, style, settings, &stored, language.code)
+    }
+
+    /// Stores a critique; how it reads in `language`.
+    fn keep(
+        &self,
+        id: PhotoId,
+        style: CriticPreset,
+        settings: &CriticSettings,
+        stored: &Value,
+        language: &str,
+    ) -> Result<CritiqueView, CritiqueError> {
+        self.catalog.store_analysis(id, stored_as(style), stored)?;
+        let view = CritiqueView::of(stored, style, settings, language)
+            .ok_or_else(|| CritiqueError::BadReply(String::new()))?;
+        let rubric = rubric_key(style, settings.rubric());
+        self.written
+            .record(id, style, &view.model, &rubric, &view.language);
+        Ok(view)
+    }
+
+    /// Asks the model about the photo; what is stored of the reply.
+    fn judge(
+        &self,
+        photo: &Photo,
+        style: CriticPreset,
+        settings: &CriticSettings,
+        backend: CriticBackend<'_>,
+        background: Option<Throttle>,
+    ) -> Result<Value, CritiqueError> {
+        let view = self
+            .thumbnails
+            .pair_view()
+            .map_err(thumbnail_error(photo.id))?;
+        let image = self
+            .thumbnails
+            .image(photo.id, ImageSize::Preview, view)
+            .map_err(thumbnail_error(photo.id))?;
+        let rubric = settings.rubric();
         let reply = self
             .critic
             .ask(&CriticRequest {
                 backend,
                 background,
                 system: &system_prompt(style, rubric),
-                prompt: &user_prompt(style, &photo),
-                image: &image,
+                prompt: &user_prompt(style, photo),
+                image: Some(&image),
                 max_edge: MAX_EDGE,
                 schema: &Critique::schema(style),
             })
             .map_err(CritiqueError::Server)?;
-        let mut critique = Critique::parse(style, &reply)
-            .ok_or_else(|| CritiqueError::BadReply(reply.chars().take(200).collect::<String>()))?;
+        let mut critique = Critique::parse(style, &reply).ok_or_else(|| bad_reply(&reply))?;
         critique.check_against(&photo.metadata);
-        let model = Self::model_name(settings);
-        let rubric = rubric_key(style, rubric);
-        self.catalog.store_analysis(
-            id,
-            stored_as(style),
-            &json!({
-                "model": model,
-                "rubric": rubric,
-                "critique": critique,
-            }),
-        )?;
-        self.written.record(id, style, model, &rubric);
-        Ok(CritiqueView::new(style, model, critique))
+        Ok(json!({
+            "model": Self::model_name(settings),
+            "rubric": rubric_key(style, rubric),
+            "critique": critique,
+        }))
     }
+
+    /// Asks the model to translate a stored critique.
+    fn translate(
+        &self,
+        stored: &Value,
+        language: &Language,
+        backend: CriticBackend<'_>,
+        background: Option<Throttle>,
+    ) -> Result<Texts, CritiqueError> {
+        let critique: Critique = serde_json::from_value(stored["critique"].clone())
+            .map_err(|e| CritiqueError::BadReply(e.to_string()))?;
+        let texts = Texts::of(&critique);
+        let reply = self
+            .critic
+            .ask(&CriticRequest {
+                backend,
+                background,
+                system: &translation::instructions(language),
+                prompt: &texts.prompt(),
+                image: None,
+                max_edge: MAX_EDGE,
+                schema: &texts.schema(),
+            })
+            .map_err(CritiqueError::Server)?;
+        texts.parse(&reply).ok_or_else(|| bad_reply(&reply))
+    }
+}
+
+fn bad_reply(reply: &str) -> CritiqueError {
+    CritiqueError::BadReply(reply.chars().take(200).collect())
 }
 
 fn thumbnail_error(id: PhotoId) -> impl Fn(ThumbnailError) -> CritiqueError {

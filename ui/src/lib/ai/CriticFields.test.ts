@@ -79,6 +79,8 @@ function setup(props: Partial<Record<string, unknown>> = {}) {
     rubric: "",
     background: true,
     styles: running("amateur"),
+    language: "",
+    translateExisting: false,
     intensity: "gentle",
     scorePercent: 25,
     potentialPercent: 15,
@@ -397,5 +399,22 @@ describe("CriticFields critique styles", () => {
     setup({ enabled: false });
     expect(screen.queryByTestId("critic-preset-amateur")).toBeNull();
     expect(screen.queryByTestId("critic-style-amateur")).toBeNull();
+  });
+
+  it("writes in the language of the app unless another is chosen", async () => {
+    setup();
+    const language = screen.getByTestId<HTMLSelectElement>("critic-language");
+    expect(language).toHaveValue("");
+    expect(language.options[0]).toHaveTextContent(
+      "the language of the app (English)",
+    );
+    expect([...language.options].map((o) => o.value)).toContain("zh-Hans");
+    expect(screen.getByTestId("critic-translate")).not.toBeChecked();
+  });
+
+  it("translates existing critiques only in the background", () => {
+    setup({ background: false });
+    expect(screen.getByTestId("critic-language")).toBeVisible();
+    expect(screen.queryByTestId("critic-translate")).toBeNull();
   });
 });

@@ -32,6 +32,10 @@ export interface CriticForm {
   background: boolean;
   /** Every style, with its photo rule as typed. */
   styles: StyleDraft[];
+  /** `""` writes in the language of the app. */
+  language: string;
+  /** Whether the critiques there are get translated too. */
+  translateExisting: boolean;
   intensity: CriticIntensity;
   /** Share of critiques in the aesthetic score, in percent. */
   scorePercent: number | null;
@@ -89,6 +93,8 @@ export class SettingsForm {
     rubric: "",
     background: false,
     styles: styleDrafts([]),
+    language: "",
+    translateExisting: false,
     intensity: "gentle",
     scorePercent: 25,
     potentialPercent: 15,
@@ -192,6 +198,8 @@ export class SettingsForm {
         this.unfinishedStyle !== null ||
         !sameStyles(draftedStyles(c.styles, s.styles), s.styles) ||
         c.intensity !== s.intensity ||
+        c.language !== (s.language ?? "") ||
+        c.translateExisting !== s.translate_existing ||
         (this.scoreValid && c.scorePercent !== percent(s.score_weight)) ||
         (this.potentialValid &&
           c.potentialPercent !== percent(s.potential_weight)))
@@ -283,6 +291,8 @@ export class SettingsForm {
       rubric: c.rubric ?? "",
       background: c.background,
       styles: styleDrafts(c.styles),
+      language: c.language ?? "",
+      translateExisting: c.translate_existing,
       intensity: c.intensity,
       scorePercent: percent(c.score_weight),
       potentialPercent: percent(c.potential_weight),
@@ -324,6 +334,8 @@ export class SettingsForm {
         rubric: c.rubric.trim() || null,
         background: c.background,
         styles: draftedStyles(c.styles, s.critic.styles),
+        language: c.language || null,
+        translate_existing: c.translateExisting,
         intensity: c.intensity,
         score_weight: (c.scorePercent ?? 0) / 100,
         potential_weight: (c.potentialPercent ?? 0) / 100,

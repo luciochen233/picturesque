@@ -1356,6 +1356,12 @@ export const en = {
   },
   "critic.rule.countLater": "Finish this to see how many photos it is.",
   "critic.rule.countFailed": "Could not count the photos: {error}",
+  "critic.language": "Write critiques in",
+  "critic.languageApp": "the language of the app ({name})",
+  "critic.languageHint":
+    "Critiques you already have stay as they are until you ask again.",
+  "critic.translate":
+    "In the background, also translate the critiques you already have",
   "critic.rubric": "What to judge: optional custom rubric",
   "critic.rubricHint":
     "For Professional, Amateur and Beginner. Backup-worthy always uses its own questions.",

@@ -26,6 +26,9 @@ use picturesque_core::critic_protocol::{HelperReply, HelperRequest};
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
 /// Longest reply, in tokens; critiques with advice take about 300.
 const MAX_TOKENS: u32 = 768;
+/// The same for a translation, which may take more tokens than the English
+/// text.
+const MAX_TEXT_TOKENS: u32 = 1280;
 
 const NAME: &str = "picturesque-critic";
 
@@ -212,7 +215,11 @@ impl HelperCritic {
         if let Some(problem) = self.problem() {
             return Err(CriticError::Unreachable(problem));
         }
-        request.max_tokens = MAX_TOKENS;
+        request.max_tokens = if request.image.is_empty() {
+            MAX_TEXT_TOKENS
+        } else {
+            MAX_TOKENS
+        };
         request.threads = background.and_then(|t| t.threads).unwrap_or(0);
         let low_priority = background.is_some_and(|t| t.low_priority);
         let line = serde_json::to_string(&request).expect("requests serialize");

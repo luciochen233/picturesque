@@ -12,6 +12,11 @@ export type CritiqueView = { style: CriticPreset,
  */
 model: string, 
 /**
+ * The language of the texts below, by BCP 47 code: English unless the
+ * critique was translated into the language in use.
+ */
+language: string, 
+/**
  * 1–10; from 0 in the `backup` style.
  */
 rating: number, 

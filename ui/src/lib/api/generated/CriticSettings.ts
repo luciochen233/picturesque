@@ -39,6 +39,16 @@ background: boolean,
  */
 styles: Array<CriticStyle>, 
 /**
+ * The language of critiques, by BCP 47 code; `null` for that of the
+ * interface. The critic judges in English and translates its text.
+ */
+language: string | null, 
+/**
+ * The background critic also translates the critiques there are; else
+ * they stay as they are until the user asks again.
+ */
+translate_existing: boolean, 
+/**
  * How hard the background critic may use the computer.
  */
 intensity: CriticIntensity, 

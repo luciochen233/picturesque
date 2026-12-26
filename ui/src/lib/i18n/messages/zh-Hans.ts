@@ -1242,6 +1242,10 @@ export const zhHans: Catalog = {
   "critic.rule.count": { other: "{count} 张照片中的 {photos} 张" },
   "critic.rule.countLater": "填写完整后即可看到符合条件的照片数量。",
   "critic.rule.countFailed": "无法统计照片：{error}",
+  "critic.language": "点评语言",
+  "critic.languageApp": "与应用相同（{name}）",
+  "critic.languageHint": "已有的点评保持原样，直到你重新点评。",
+  "critic.translate": "在后台同时翻译已有的点评",
   "critic.rubric": "评判内容：自定义点评标准（可选）",
   "critic.rubricHint":
     "用于专业、业余和新手风格。“值得备份”始终使用自己的一套问题。",

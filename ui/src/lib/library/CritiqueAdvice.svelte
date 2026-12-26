@@ -65,7 +65,7 @@
     <summary>{t("critique.advice")}</summary>
     {#if critique.improvements.length > 0}
       <h4>{t("critique.improve")}</h4>
-      <ul data-testid="critique-improvements">
+      <ul lang={critique.language} data-testid="critique-improvements">
         {#each critique.improvements as point, i (i)}
           <li>{point}</li>
         {/each}
@@ -73,7 +73,7 @@
     {/if}
     {#if critique.camera_tips.length > 0}
       <h4>{t("critique.cameraSettings")}</h4>
-      <ul data-testid="critique-camera">
+      <ul lang={critique.language} data-testid="critique-camera">
         {#each critique.camera_tips as point, i (i)}
           <li>{point}</li>
         {/each}
@@ -91,7 +91,7 @@
           </p>
         {/if}
         {#if critique.fix_steps.length > 0}
-          <ul data-testid="critique-fix-steps">
+          <ul lang={critique.language} data-testid="critique-fix-steps">
             {#each critique.fix_steps as point, i (i)}
               <li>{point}</li>
             {/each}

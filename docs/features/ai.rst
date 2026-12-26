@@ -403,6 +403,25 @@ How the versions compare, and on which photos, is in :doc:`ADR-0016
 measurements, on 50 Wikimedia Commons photos, are in
 ``spikes/llama/results.md``; version 7 has not been measured on those.
 
+.. _features-ai-critique-language:
+
+The language of critiques
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Critiques are shown in the language of the interface, English or Simplified
+Chinese, or in the one chosen in **Settings → AI critic**, **Write critiques
+in**. Critiques you already have stay as they are: a photo gets one in the new
+language when you ask again, and the background critic uses it for everything
+it still has to write. To have the background critic translate the ones you
+have too, turn on **In the background, also translate the critiques you
+already have**.
+
+The model judges every photo in English and then translates its own text, so
+the language changes neither the rating nor the scores (:doc:`ADR-0016
+</architecture/decisions/0016-local-vision-language-critic>`). The English
+text is kept: switching back to English shows it at once. The second step
+makes a critique take longer. Search by description works in English only.
+
 .. _features-ai-critique-presets:
 
 Styles: what a critique is about

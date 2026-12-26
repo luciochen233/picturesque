@@ -30,6 +30,7 @@ const STATUS: CriticStatus = {
 
 const CRITIQUE: CritiqueView = {
   style: "amateur",
+  language: "en",
   model: "qwen3-vl:4b",
   rating: 7.5,
   score: 0.72,

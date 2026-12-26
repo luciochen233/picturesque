@@ -8,6 +8,7 @@
     CriticStatus,
   } from "../api";
   import BackgroundCritiqueFields from "./BackgroundCritiqueFields.svelte";
+  import CritiqueLanguageFields from "./CritiqueLanguageFields.svelte";
   import CritiqueScoreFields from "./CritiqueScoreFields.svelte";
   import StyleList from "./StyleList.svelte";
   import type { StyleDraft } from "./styles";
@@ -24,6 +25,10 @@
     background: boolean;
     /** What the background critic does with each style. */
     styles: StyleDraft[];
+    /** `""` writes in the language of the app. */
+    language: string;
+    /** Whether the critiques there are get translated too. */
+    translateExisting: boolean;
     intensity: CriticIntensity;
     /** Share of critiques in the aesthetic score, in percent. */
     scorePercent: number | null;
@@ -48,6 +53,8 @@
     rubric = $bindable(),
     background = $bindable(),
     styles = $bindable(),
+    language = $bindable(),
+    translateExisting = $bindable(),
     intensity = $bindable(),
     scorePercent = $bindable(),
     potentialPercent = $bindable(),
@@ -196,6 +203,11 @@
         >
       {/if}
     </p>
+    <CritiqueLanguageFields
+      bind:language
+      bind:translate={translateExisting}
+      {background}
+    />
     <BackgroundCritiqueFields
       bind:background
       bind:intensity

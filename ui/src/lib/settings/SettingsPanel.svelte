@@ -227,6 +227,8 @@
       bind:rubric={form.critic.rubric}
       bind:background={form.critic.background}
       bind:styles={form.critic.styles}
+      bind:language={form.critic.language}
+      bind:translateExisting={form.critic.translateExisting}
       bind:intensity={form.critic.intensity}
       bind:scorePercent={form.critic.scorePercent}
       bind:potentialPercent={form.critic.potentialPercent}

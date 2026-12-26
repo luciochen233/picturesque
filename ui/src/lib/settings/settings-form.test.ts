@@ -42,6 +42,8 @@ const SAVED: Settings = {
       { style: "beginner", run: false, photos: { any: [] } },
       { style: "backup", run: false, photos: { any: [] } },
     ],
+    language: null,
+    translate_existing: false,
     intensity: "gentle",
     score_weight: 0.25,
     potential_weight: 0.15,
@@ -296,4 +298,20 @@ describe("SettingsForm idle minutes", () => {
     f.idle.critic = false;
     expect(f.valid).toBe(true);
   });
+});
+
+it("saves the language of critiques, the app's as none", () => {
+  const f = new SettingsForm();
+  f.load(SAVED);
+  expect(f.critic.language).toBe("");
+  f.critic.language = "zh-Hans";
+  f.critic.translateExisting = true;
+  expect(f.update().critic).toEqual({
+    ...SAVED.critic,
+    language: "zh-Hans",
+    translate_existing: true,
+  });
+  f.critic.language = "";
+  f.critic.translateExisting = false;
+  expect(f.dirty).toBe(false);
 });

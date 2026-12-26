@@ -117,18 +117,21 @@ impl SqliteCatalog {
         analyzer: AnalyzerId,
         model: &str,
         rubric: &str,
+        language: Option<&str>,
     ) -> Result<Vec<(PhotoId, bool)>, CatalogError> {
+        let translation = language.map(|code| format!("$.translations.\"{code}\""));
         self.read(|conn| {
             conn.prepare_cached(
                 "SELECT a.photo_id, json_extract(a.result, '$.model') IS ?3
                         AND json_extract(a.result, '$.rubric') IS ?4
+                        AND (?5 IS NULL OR json_type(a.result, ?5) IS NOT NULL)
                  FROM analysis i INDEXED BY analysis_pending
                  CROSS JOIN analysis a ON a.photo_id = i.photo_id AND a.analyzer = i.analyzer
                  WHERE i.analyzer = ?1 AND i.version = ?2",
             )
             .map_err(storage)?
             .query_map(
-                params![analyzer.name, analyzer.version, model, rubric],
+                params![analyzer.name, analyzer.version, model, rubric, translation],
                 |r| Ok((PhotoId(r.get(0)?), r.get(1)?)),
             )
             .map_err(storage)?

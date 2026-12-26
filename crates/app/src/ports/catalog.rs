@@ -280,12 +280,14 @@ pub trait PhotoCatalog: Send + Sync {
     fn analyzed_photos(&self, analyzer: AnalyzerId) -> Result<Vec<PhotoId>, CatalogError>;
 
     /// The photos with a critique stored as `analyzer`, each with whether
-    /// `model` wrote it from `rubric` (`critic::prompt::rubric_key`).
+    /// `model` wrote it from `rubric` (`critic::prompt::rubric_key`) and, if
+    /// given, translated into `language`.
     fn critiques_by(
         &self,
         analyzer: AnalyzerId,
         model: &str,
         rubric: &str,
+        language: Option<&str>,
     ) -> Result<Vec<(PhotoId, bool)>, CatalogError>;
 
     /// Every photo's capture time with its UTC offset, GPS position and

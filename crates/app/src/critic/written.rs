@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use picturesque_core::photo::PhotoId;
 
 use super::prompt::rubric_key;
-use super::{CritiqueService, stored_as};
+use super::{CritiqueService, ENGLISH, stored_as};
 use crate::ports::catalog::{CatalogError, PhotoCatalog};
 use crate::settings::{CriticPreset, CriticSettings};
 
@@ -20,7 +20,10 @@ use crate::settings::{CriticPreset, CriticSettings};
 struct Known {
     model: String,
     rubric: String,
-    /// Whether `model` wrote the photo's critique from `rubric`.
+    /// Set when critiques lacking a translation into it are to get one.
+    language: Option<&'static str>,
+    /// Whether `model` wrote the photo's critique from `rubric`, and it has
+    /// the translation.
     current: HashMap<PhotoId, bool>,
 }
 
@@ -29,10 +32,19 @@ pub(super) struct Written(Mutex<HashMap<CriticPreset, Known>>);
 
 impl Written {
     /// Records that `photo` has a new critique.
-    pub(super) fn record(&self, photo: PhotoId, style: CriticPreset, model: &str, rubric: &str) {
+    pub(super) fn record(
+        &self,
+        photo: PhotoId,
+        style: CriticPreset,
+        model: &str,
+        rubric: &str,
+        language: &str,
+    ) {
         let mut known = self.0.lock().expect("written lock");
         if let Some(known) = known.get_mut(&style) {
-            let current = known.model == model && known.rubric == rubric;
+            let current = known.model == model
+                && known.rubric == rubric
+                && known.language.is_none_or(|l| l == language);
             known.current.insert(photo, current);
         }
     }
@@ -44,6 +56,7 @@ impl Written {
         style: CriticPreset,
         model: &str,
         rubric: &str,
+        language: Option<&'static str>,
     ) -> Result<HashMap<PhotoId, bool>, CatalogError> {
         let analyzer = stored_as(style);
         let mut known = self.0.lock().expect("written lock");
@@ -51,6 +64,7 @@ impl Written {
         if let Some(known) = known.get_mut(&style)
             && known.model == model
             && known.rubric == rubric
+            && known.language == language
             && stored.iter().all(|id| known.current.contains_key(id))
         {
             // Deleted photos; their ids may be given out again.
@@ -58,7 +72,7 @@ impl Written {
             return Ok(known.current.clone());
         }
         let current: HashMap<PhotoId, bool> = catalog
-            .critiques_by(analyzer, model, rubric)?
+            .critiques_by(analyzer, model, rubric, language)?
             .into_iter()
             .collect();
         known.insert(
@@ -66,6 +80,7 @@ impl Written {
             Known {
                 model: model.to_owned(),
                 rubric: rubric.to_owned(),
+                language,
                 current: current.clone(),
             },
         );
@@ -80,11 +95,14 @@ impl CritiqueService {
         style: CriticPreset,
         settings: &CriticSettings,
     ) -> Result<HashMap<PhotoId, bool>, CatalogError> {
+        let language = self.language()?.code;
+        let language = (settings.translate_existing && language != ENGLISH).then_some(language);
         self.written.of(
             &*self.catalog,
             style,
             Self::model_name(settings),
             &rubric_key(style, settings.rubric()),
+            language,
         )
     }
 }
@@ -123,7 +141,7 @@ mod tests {
                 .unwrap();
         };
         let of = |style, model: &str, rubric: &str| {
-            let known = written.of(&catalog, style, model, rubric).unwrap();
+            let known = written.of(&catalog, style, model, rubric, None).unwrap();
             let mut known: Vec<_> = known.into_iter().map(|(id, now)| (id.0, now)).collect();
             known.sort_unstable();
             known
@@ -136,9 +154,9 @@ mod tests {
 
         // New ones are recorded, each for its style.
         store(2, Professional, "m");
-        written.record(PhotoId(2), Professional, "m", "r");
+        written.record(PhotoId(2), Professional, "m", "r", "en");
         store(3, Professional, "m");
-        written.record(PhotoId(3), Professional, "m", "before");
+        written.record(PhotoId(3), Professional, "m", "before", "en");
         assert_eq!(
             of(Professional, "m", "r"),
             [(1, true), (2, true), (3, false)]
