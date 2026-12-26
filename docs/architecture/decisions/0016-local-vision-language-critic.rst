@@ -334,6 +334,24 @@ Amendment: gear-aware critic and insights advice
   set: its AUC and rating calibration are unmeasured. The figures above
   are for earlier prompt versions.
 
+Amendment: the instructions are read once
+-----------------------------------------
+
+:Date: 2026-12-26
+
+The instructions have grown to about 1,400 tokens, three times the photo's,
+and come before the photo, so they are the same for every critique with a
+preset and rubric. The helper keeps the model's state after them (about
+200 MB) and restores it into each photo's new context instead of reading them
+again: on an M1 Max, 1.7 s less per critique, about a quarter. The state is
+used only for exactly the same text; with another preset or rubric they are
+read again. The prompt is unchanged, so the prompt version is not bumped: six
+photos got the same critiques, word for word, as without it.
+
+Alternative considered: keeping one context and removing the photo's part of
+its memory after each critique. It saves the copy, but the context borrows the
+model, and a fresh context per photo cannot carry anything over.
+
 Consequences
 ------------
 

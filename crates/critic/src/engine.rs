@@ -4,21 +4,23 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::context::params::LlamaContextParams;
+use llama_cpp_2::context::session::{LlamaStateSeqFlags, SeqState};
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
 use llama_cpp_2::mtmd::{
-    MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText, mtmd_default_marker,
+    MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputChunks, MtmdInputText, mtmd_default_marker,
 };
 use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::{LlamaBackendDeviceType, LogOptions, json_schema_to_grammar};
 use picturesque_core::base64;
 use picturesque_core::critic_protocol::{HelperReply, HelperRequest};
 
-/// The prompt (about 200 tokens), the image (about 430 at 768 px) and the
-/// reply fit with room to spare.
+/// The instructions (about 1,400 tokens), the image (about 430 at 768 px)
+/// and the reply fit with room to spare.
 const CONTEXT: u32 = 3072;
 const BATCH: u32 = 1024;
 /// Low: critiques should be steady, not creative.
@@ -32,6 +34,17 @@ struct Loaded {
     llama: LlamaModel,
     mtmd: MtmdContext,
     device: String,
+    instructions: Option<Instructions>,
+}
+
+/// What the model made of the part of the prompt before the photo. It is
+/// the same for every photo, and reading it takes longer than reading the
+/// photo, so it is kept (about 200 MB) for the next one.
+struct Instructions {
+    text: String,
+    state: SeqState,
+    /// Position after the text.
+    end: i32,
 }
 
 pub struct Engine {
@@ -125,6 +138,7 @@ impl Engine {
             llama,
             mtmd,
             device: gpu.unwrap_or_else(|| "CPU".into()),
+            instructions: None,
         });
         Ok(())
     }
@@ -159,25 +173,20 @@ impl Engine {
             )
             .map_err(|e| e.to_string())?;
 
+        let (before, photo) = prompt.split_at(
+            prompt
+                .find(mtmd_default_marker())
+                .ok_or("the model's chat template drops the photo")?,
+        );
+
         let jpeg = base64::decode(&request.image).ok_or("the image is not base64")?;
         let bitmap = MtmdBitmap::from_buffer(&loaded.mtmd, &jpeg, false)
             .map_err(|e| format!("cannot read the image: {e}"))?;
-        let chunks = loaded
-            .mtmd
-            .tokenize(
-                MtmdInputText {
-                    text: prompt,
-                    add_special: true,
-                    parse_special: true,
-                },
-                &[&bitmap],
-            )
-            .map_err(|e| format!("cannot prepare the prompt: {e}"))?;
-        if chunks.total_tokens() + request.max_tokens as usize > CONTEXT as usize {
-            return Err(format!(
-                "the prompt is too long ({} tokens)",
-                chunks.total_tokens()
-            ));
+        let instructions = tokenize(&loaded.mtmd, before, true, &[])?;
+        let photo = tokenize(&loaded.mtmd, photo, false, &[&bitmap])?;
+        let tokens = instructions.total_tokens() + photo.total_tokens();
+        if tokens + request.max_tokens as usize > CONTEXT as usize {
+            return Err(format!("the prompt is too long ({tokens} tokens)"));
         }
 
         let mut ctx = llama
@@ -190,8 +199,26 @@ impl Engine {
                     .with_n_threads_batch(threads),
             )
             .map_err(|e| format!("cannot start the model: {e}"))?;
-        let n_past = chunks
-            .eval_chunks(&mut loaded.mtmd, &mut ctx, 0, 0, BATCH as i32, true)
+        let start = match recall(&loaded.instructions, before, &mut ctx) {
+            Some(end) => end,
+            None => {
+                let end = instructions
+                    .eval_chunks(&mut loaded.mtmd, &mut ctx, 0, 0, BATCH as i32, false)
+                    .map_err(|e| format!("cannot read the instructions: {e}"))?;
+                // Without it, the next photo only takes longer.
+                loaded.instructions =
+                    ctx.state_seq_get(0, LlamaStateSeqFlags::empty())
+                        .ok()
+                        .map(|state| Instructions {
+                            text: before.to_owned(),
+                            state,
+                            end,
+                        });
+                end
+            }
+        };
+        let n_past = photo
+            .eval_chunks(&mut loaded.mtmd, &mut ctx, start, 0, BATCH as i32, true)
             .map_err(|e| format!("cannot read the photo: {e}"))?;
 
         // A grammar from the schema makes the reply valid JSON.
@@ -226,6 +253,35 @@ impl Engine {
             loaded.device.clone(),
         ))
     }
+}
+
+fn tokenize(
+    mtmd: &MtmdContext,
+    text: &str,
+    start: bool,
+    images: &[&MtmdBitmap],
+) -> Result<MtmdInputChunks, String> {
+    mtmd.tokenize(
+        MtmdInputText {
+            text: text.to_owned(),
+            add_special: start,
+            parse_special: true,
+        },
+        images,
+    )
+    .map_err(|e| format!("cannot prepare the prompt: {e}"))
+}
+
+/// Puts kept instructions into a new context, if they are the same `text`;
+/// returns the position after them.
+fn recall(kept: &Option<Instructions>, text: &str, ctx: &mut LlamaContext) -> Option<i32> {
+    let kept = kept.as_ref().filter(|k| k.text == text)?;
+    if ctx.state_seq_set(&kept.state, 0).is_ok() {
+        return Some(kept.end);
+    }
+    // Whatever was read of it must not stay.
+    ctx.clear_kv_cache();
+    None
 }
 
 /// The GPU to use: a discrete or integrated GPU llama.cpp found (Vulkan or

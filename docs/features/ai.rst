@@ -302,8 +302,11 @@ five idle minutes, returning its memory (about 5 GB on the CPU). It uses
 the GPU through Vulkan (Linux) or Metal (macOS) when there is one, unless
 **AI acceleration** is *CPU only*; on Windows it uses the CPU. On a Ryzen
 7 PRO 7840HS a critique takes about 16 s on its Radeon 780M; the time on
-the CPU has not been measured. The first critique also loads the model (a
-few seconds). If the helper fails, only that critique fails.
+the CPU has not been measured. On an M1 Max it takes 4 to 8 s. The first
+critique also loads the model (a few seconds) and reads the instructions,
+which are the same for every photo; the helper remembers them (about 200 MB
+of memory), so later critiques only read the photo. If the helper fails, only
+that critique fails.
 
 .. list-table:: Suggested models for a server (all Apache-2.0)
    :header-rows: 1
