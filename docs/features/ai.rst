@@ -269,9 +269,11 @@ Critiques are **off by default**. Two ways to get them:
 
 Then the loupe's info panel has a **Critique this photo** button. The
 critique is kept with the photo and shown whenever you come back to it;
-**Ask again** asks for a new one. After choosing another model, preset or
-rubric, earlier critiques stay visible, marked as written by an earlier
-model, preset or rubric, until you ask again.
+**Ask again** asks for a new one. After choosing another model or rubric,
+earlier critiques stay visible, marked as written by an earlier model or
+prompt, until you ask again. A photo can have one critique in each
+**style** (:ref:`features-ai-critique-presets`); a menu chooses which one
+is shown, or asks for one that is not there yet.
 
 The advice has four parts. Each flaw has a **category** (overexposed, underexposed, missed focus,
 motion blur, subject placement, subject cut off, busy background, noise,
@@ -343,7 +345,7 @@ that critique fails.
 - **The rubric** tells the model what to judge: by default composition,
   light, subject and moment, colour and tone, and technique. Write your own
   in Settings to focus on what you are learning; *Use the default rubric*
-  goes back.
+  goes back. *Backup-worthy* has criteria of its own.
 - Settings suggest checked models with their size and license; click one
   to use it. Any model the server has can be typed in.
 - Settings warn when the server address is not on this computer.
@@ -393,35 +395,80 @@ again and is redone as above.
 
 .. _features-ai-critique-presets:
 
-Presets: who the critique is for
+Styles: what a critique is about
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Settings → AI critic → Critique style** chooses the audience. Every
-preset asks for the same reply (flaws first, then the rating, then the
-advice) and differs in voice, in how forgiving the rating is and in how
-the advice is worded.
+**Settings → AI critic** lists four styles. Any number of them can run, and
+each keeps its own critique of a photo, so they never overwrite each other.
 
-- **Professional** (default): a strict juror. A typical photo gets 5,
-  one clear strength 6, 7 is portfolio quality. Formal vocabulary. Use it to pick the best
-  photos from a large library.
-- **Amateur**: a demanding but fair coach for an enthusiast. A typical
-  photo gets 5, 6 needs one clear strength and 7 is a photo to be proud of.
-  One clear weakness caps the rating at 6, two or more at 5. Constructive,
-  practical wording, and concrete improvements and camera settings.
+Three judge how good the photo is, on a scale of 1 to 10. They ask for the
+same reply (flaws first, then the rating, then the advice) and differ in
+voice, in how forgiving the rating is and in how the advice is worded:
+
+- **Professional**: a strict juror with a formal vocabulary. Use it to pick
+  the best photos from a large library.
+- **Amateur**: a demanding but fair coach for an enthusiast, with concrete
+  improvements and camera settings.
 - **Beginner**: an encouraging teacher. Plain language, photography terms
-  explained, the single easiest fix first, camera settings explained in
-  everyday words ("raise the ISO a little so the picture is less
-  blurry"). A typical photo gets 5; a photo with clear flaws is never
-  above 5, and one whose only weakness is small gets 7 at most.
+  explained, the single easiest fix first.
 
-The preset is separate from the **rubric**, which still decides what is
-judged and works with every preset. Changing the preset marks the
-critiques already written as outdated; they stay visible, and the
-background critic redoes them slowly, after photos that have no critique
-yet. The critique score is a percentile within your library, so a softer
-or tougher preset does not distort the ranking; a library critiqued with
-several presets at once blurs it a little, because their ratings are not
-on the same scale. Let the background critic finish after a switch.
+The fourth asks another question:
+
+- **Backup-worthy**: how much the photo is worth storing for the long term,
+  from **0** (deleting it would not matter) to **10** (definitely keep),
+  however good it is as a photo. People, occasions, places and moments that
+  cannot be photographed again count; an accidental frame, a test shot or a
+  screenshot does not. A blurred photo of a grandparent can be worth more
+  than a flawless sunset. It gives reasons to keep the photo and reasons it
+  could go, and no editing or camera advice. The model sees one photo at a
+  time, so it cannot know that you have ten more like it: let the style run
+  for the best photo of each series only.
+
+It is advice. Nothing is deleted, flagged or moved because of it.
+
+The **main style** is the one whose ratings count in the aesthetic score
+(:ref:`features-ai-critique-score`): one of the first three, since
+Backup-worthy does not say how good a photo looks. The score compares
+ratings within the library, so a softer or tougher style does not distort
+the ranking. After choosing another main style, photos without a critique in
+it have no critique score until they get one.
+
+The custom **rubric** decides what the first three judge. Backup-worthy has
+criteria of its own and does not use it.
+
+.. _features-ai-critique-rules:
+
+Which photos a style runs for
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Each style has its own rule for the photos the background critic gives it,
+or does not run at all. Without a rule it runs for every photo except
+rejects. A rule can ask for:
+
+- the photo's flag: picked, picked by the app, or no flag yet;
+- at least so many stars;
+- the best photo of its series (photos in no series count as best);
+- the file type: RAW, JPEG, HEIF, PNG, TIFF or WebP. A RAW+JPEG pair is
+  both;
+- the camera or the lens, by part of its name: ``Z8``, ``Z 8`` and
+  ``iphone`` all work, and ``Z 5`` does not find a ``Z 50``;
+- a range of focal length, ISO, shutter speed or aperture. *50 mm or wider*
+  is a focal length up to 50 mm. It is the number the lens says, not
+  converted for smaller sensors, so nearly every phone photo is wider than
+  50 mm;
+- the number of faces, once the face models have looked at the photo;
+- a project. Projects belong to one library, so do not use this condition
+  when you also cull other folders in place: the critic settings are shared.
+
+Conditions in one group must all be met; a photo is taken when it meets any
+one of the groups. "Picked, or iPhone photos with 4 stars or more" is two
+groups. The settings write the rule out in words, offer the common conditions
+as buttons, and show how many photos it finds while you change it.
+A photo that does not say, for example a scan without a camera, does not
+meet a condition on it.
+
+A rule is only for the background critic. In the loupe you can ask for a
+critique in any style for any photo.
 
 .. _features-ai-critique-background:
 
@@ -429,35 +476,46 @@ Background critique
 ~~~~~~~~~~~~~~~~~~~
 
 Picturesque can critique the whole library in the background, so that
-every photo has a critique to compare. It is **off by default**: turn on
-*Critique the whole library in the background* in **Settings → AI critic**
-(:ref:`reference-settings-critic`), once critiques are on. It works with
-the built-in critic and with a model server, and uses the same model,
-rubric and backend as the critiques you ask for. It critiques one photo at
-a time, every photo of the library except rejects.
+every photo has a critique to compare. It is **off by default**: turn it
+on in **Settings → AI critic** (:ref:`reference-settings-critic`), once
+critiques are on. It works with the built-in critic and with a model
+server, and uses the same model, rubric and backend as the critiques you
+ask for. It writes one critique at a time, in every style that is set to
+run, for the photos of that style's rule
+(:ref:`features-ai-critique-rules`), never for rejects.
 
 While it works, a second pill in the top right corner, next to the
-analysis pill, shows ``Critique N / M`` (photos with a current critique out
-of all photos but rejects). It says why it waits when paused, and the
-**Activity** tab has a *Critique* section with the same count, the time
-per photo, the time left and the photos that failed.
+analysis pill, shows ``Critique N / M``: critiques that are up to date out
+of all it covers. A photo that two styles run for counts twice. It says why
+it waits when paused, and the **Activity** tab has a *Critique* section
+with the same count, each style's own when several run, the time per
+critique, the time left and the critiques that failed.
 
 It is a separate, slow pipeline. The order is:
 
-1. Photos on screen first; the library's ``prioritize_analysis`` call also
-   prioritizes their critiques.
+1. Photos on screen first, in all their styles; the library's
+   ``prioritize_analysis`` call also prioritizes their critiques.
 2. The best photo of each series, and the picks.
 3. Photos in no series.
 4. The rest of each series.
 
-Within each group, newest photos come first. A photo whose critique was
-written by another model, preset or rubric, or with an older prompt
-version, keeps that critique and counts in the score until it is redone; such photos are
-redone only after every photo without any critique.
+Within each group it goes style by style, the main style first, because
+the model reads the instructions again when the style changes, and newest
+photos first within a style. A critique written by another model or rubric,
+or with an older prompt version, is kept and counts in the score until it
+is redone; such critiques are redone only after every missing one is
+written.
+
+The rules are looked at again before each critique, so picking a photo
+while it works is enough to get it critiqued. When everything is done, a new
+pick, star or setting starts it again at once, and a change of a series or
+project within half a minute. A critique whose photo no longer meets the rule
+is kept, but not redone.
 
 All its state is in the catalog, where critiques are stored with the
 analysis results, so after a restart it carries on where it stopped. A
-photo whose critique fails is skipped until the critic settings change.
+critique that fails is skipped until the critic settings change; the
+photo's other styles are not.
 
 The intensity setting (``critic.intensity``) in **Settings → AI critic**
 sets how hard it works:
@@ -496,7 +554,7 @@ library of 10,000 photos takes about 45 hours on that GPU. The CPU time
 was not measured again for version 4 and is longer. That is why the
 feature is off by default and gentle by default.
 
-**Settings → AI critic** shows the progress: how many photos are critiqued
+**Settings → AI critic** shows the progress: how many critiques are written
 out of how many, how many are to redo, about how long is left, why it is
 paused if it is, *Critiquing now* while it works, and *Done* when it is
 finished. The API has the same figures as ``background_critique_status``

@@ -11,17 +11,20 @@ use serde_json::{Value, json};
 use super::*;
 use crate::api::Api;
 use crate::critic::DEFAULT_RUBRIC;
-use crate::critic::ID;
 use crate::critic::prompt::rubric_key;
+use crate::critic::stored_as;
 use crate::ports::catalog::PhotoCatalog;
 use crate::settings::{CriticEngine, CriticPreset, Settings};
 use crate::testing::{FakeMetadata, MemFs, TestWorld, fake_hash};
 
-const REPLY: &str = r#"{"rating": 6, "summary": "Fine."}"#;
+pub(super) const REPLY: &str = r#"{"rating": 6, "summary": "Fine."}"#;
 
 /// A world with photos taken at the given seconds past 10:00, critiques
 /// on from a server, background critiques at `intensity`.
-fn setup(seconds: &[i64], intensity: CriticIntensity) -> (TestWorld, Api, Vec<PhotoId>) {
+pub(in crate::critic) fn setup(
+    seconds: &[i64],
+    intensity: CriticIntensity,
+) -> (TestWorld, Api, Vec<PhotoId>) {
     let mut fs = MemFs::new().dir("/lib");
     for s in seconds {
         fs = fs.file(&format!("/lib/IMG_{s}.JPG"), s.to_string().as_bytes());
@@ -80,12 +83,17 @@ fn setup(seconds: &[i64], intensity: CriticIntensity) -> (TestWorld, Api, Vec<Ph
     (world, api, ids)
 }
 
-fn set_critic(api: &Api, critic: Value) {
+pub(super) fn set_critic(api: &Api, critic: Value) {
     api.call("update_settings", json!({ "critic": critic }))
         .unwrap();
 }
 
-fn critic_json(enabled: bool, background: bool, intensity: &str, rubric: Value) -> Value {
+pub(super) fn critic_json(
+    enabled: bool,
+    background: bool,
+    intensity: &str,
+    rubric: Value,
+) -> Value {
     json!({ "enabled": enabled, "background": background, "backend": "server",
             "server": "http://127.0.0.1:11434/v1", "model": "qwen3-vl:4b",
             "rubric": rubric, "intensity": intensity })
@@ -96,7 +104,7 @@ fn run_all(api: &Api) -> Vec<PhotoId> {
     let mut done = Vec::new();
     for _ in 0..50 {
         match api.background_critic().step().unwrap() {
-            Step::Critiqued(id) => done.push(id),
+            Step::Critiqued(id, _) => done.push(id),
             Step::Finished => return done,
             other => panic!("unexpected {other:?}"),
         }
@@ -156,7 +164,7 @@ fn redoes_stale_critiques_only_after_photos_without_one() {
         .catalog
         .store_analysis(
             ids[2],
-            ID,
+            stored_as(CriticPreset::Professional),
             &json!({ "model": "other", "rubric": "x",
                      "critique": { "rating": 5.0, "summary": "Old." } }),
         )
@@ -179,7 +187,7 @@ fn gentle_waits_on_battery_and_full_does_not() {
     set_critic(&api, critic_json(true, true, "full", Value::Null));
     assert!(matches!(
         api.background_critic().step().unwrap(),
-        Step::Critiqued(_)
+        Step::Critiqued(..)
     ));
     // On mains again, gentle works.
     set_critic(&api, critic_json(true, true, "gentle", Value::Null));
@@ -198,7 +206,7 @@ fn when_idle_waits_for_the_app_to_rest() {
         .since(Instant::now() - IDLE_AFTER - Duration::from_secs(1));
     assert_eq!(
         api.background_critic().step().unwrap(),
-        Step::Critiqued(ids[0])
+        Step::Critiqued(ids[0], CriticPreset::Professional)
     );
 }
 
@@ -208,7 +216,7 @@ fn skips_failed_photos_until_the_rubric_changes() {
     *world.critic.reply.lock().unwrap() = "I cannot say.".into();
     assert!(matches!(
         api.background_critic().step().unwrap(),
-        Step::Failed(id, _) if id == ids[0]
+        Step::Failed(id, ..) if id == ids[0]
     ));
     assert_eq!(api.background_critic().step().unwrap(), Step::Finished);
     assert_eq!(api.background_critic().status().unwrap().failed, 1);
@@ -239,7 +247,7 @@ fn status_counts_photos_and_estimates_the_time_left() {
     );
     assert!(matches!(
         api.background_critic().step().unwrap(),
-        Step::Critiqued(_)
+        Step::Critiqued(..)
     ));
     let after = api.background_critic().status().unwrap();
     assert_eq!(
@@ -253,11 +261,13 @@ fn status_counts_photos_and_estimates_the_time_left() {
 #[test]
 fn a_users_critique_interrupts_a_running_background_one() {
     let (world, api, ids) = setup(&[0], CriticIntensity::Full);
-    api.critique_service().critique(ids[0], false).unwrap();
+    api.critique_service()
+        .critique(ids[0], None, false)
+        .unwrap();
     assert_eq!(world.critic.interrupts.load(Ordering::Relaxed), 0);
 
     api.critique_service().mark_background_running();
-    api.critique_service().critique(ids[0], true).unwrap();
+    api.critique_service().critique(ids[0], None, true).unwrap();
     assert_eq!(world.critic.interrupts.load(Ordering::Relaxed), 1);
 }
 
@@ -292,7 +302,7 @@ fn aesthetic_scores(critiques_on: bool) -> (Vec<f32>, f32) {
             .catalog
             .store_analysis(
                 *id,
-                ID,
+                stored_as(CriticPreset::Professional),
                 &json!({ "model": "m", "rubric": "r",
                          "critique": { "rating": 1.0 + i as f32 * 0.3, "summary": "s" } }),
             )
@@ -335,7 +345,7 @@ fn store_critique(world: &TestWorld, id: PhotoId, rating: f64) {
         .catalog
         .store_analysis(
             id,
-            ID,
+            stored_as(CriticPreset::Professional),
             &json!({ "model": "m", "rubric": "r",
                      "critique": { "rating": rating, "summary": "s" } }),
         )
@@ -357,7 +367,7 @@ fn an_unreachable_server_pauses_without_failing_the_photo() {
     world.critic.ask_unreachable.store(false, Ordering::Relaxed);
     assert!(matches!(
         api.background_critic().step().unwrap(),
-        Step::Critiqued(id) if ids.contains(&id)
+        Step::Critiqued(id, _) if ids.contains(&id)
     ));
     assert_eq!(api.background_critic().status().unwrap().paused, None);
 }
@@ -410,14 +420,14 @@ fn a_photo_that_gave_way_keeps_its_place_on_screen() {
         .fetch_add(1, Ordering::AcqRel);
     assert_eq!(
         api.background_critic().step().unwrap(),
-        Step::Yielded(ids[0])
+        Step::Yielded(ids[0], CriticPreset::Professional)
     );
     api.critique_service()
         .interactive
         .fetch_sub(1, Ordering::AcqRel);
     assert_eq!(
         api.background_critic().step().unwrap(),
-        Step::Critiqued(ids[0])
+        Step::Critiqued(ids[0], CriticPreset::Professional)
     );
 }
 
@@ -450,7 +460,7 @@ fn store_critique_with_potential(world: &TestWorld, id: PhotoId, rating: f64, po
         .catalog
         .store_analysis(
             id,
-            ID,
+            stored_as(CriticPreset::Professional),
             &json!({ "model": "m", "rubric": "r",
                      "critique": { "rating": rating, "potential": potential,
                                    "summary": "s" } }),
@@ -508,7 +518,10 @@ fn a_raw_photos_potential_lifts_its_score_by_the_weight_and_never_redoes_critiqu
     assert_eq!(series.critique_lift(jpeg), None);
     assert_eq!(series.critique_lift(raw), Some((6.0, 9.0)));
     assert_eq!(series.critique_lift(pair), Some((6.0, 9.0)));
-    let stored = world.catalog.analysis_results(ID).unwrap();
+    let stored = world
+        .catalog
+        .analysis_results(stored_as(CriticPreset::Professional))
+        .unwrap();
 
     // Weight 0 turns it off: same scores, no lift, nothing to redo.
     let mut critic = critic_json(true, true, "full", Value::Null);
@@ -518,7 +531,13 @@ fn a_raw_photos_potential_lifts_its_score_by_the_weight_and_never_redoes_critiqu
     assert_eq!(score(raw), score(jpeg));
     assert_eq!(score(pair), score(jpeg));
     assert_eq!(series.critique_lift(raw), None);
-    assert_eq!(world.catalog.analysis_results(ID).unwrap(), stored);
+    assert_eq!(
+        world
+            .catalog
+            .analysis_results(stored_as(CriticPreset::Professional))
+            .unwrap(),
+        stored
+    );
     assert!(world.critic.asked.lock().unwrap().is_empty());
 }
 
@@ -552,24 +571,28 @@ fn a_stopped_critic_starts_no_critique() {
 }
 
 #[test]
-fn critiques_of_another_preset_are_stale_and_redone() {
-    let (world, api, ids) = setup(&[0], CriticIntensity::Full);
+fn critiques_written_in_another_style_are_stale_and_redone() {
     let stored = |preset| {
         json!({ "model": "qwen3-vl:4b", "rubric": rubric_key(preset, DEFAULT_RUBRIC),
                 "critique": { "rating": 5.0, "summary": "Old." } })
     };
-    // (stored preset, current preset, stale)
+    // (written in, stored under and running, stale)
     let cases = [
-        (CriticPreset::Professional, "professional", false),
-        (CriticPreset::Professional, "amateur", true),
-        (CriticPreset::Amateur, "amateur", false),
-        (CriticPreset::Amateur, "beginner", true),
-        (CriticPreset::Beginner, "professional", true),
+        (
+            CriticPreset::Professional,
+            CriticPreset::Professional,
+            false,
+        ),
+        (CriticPreset::Professional, CriticPreset::Amateur, true),
+        (CriticPreset::Amateur, CriticPreset::Amateur, false),
+        (CriticPreset::Amateur, CriticPreset::Beginner, true),
+        (CriticPreset::Beginner, CriticPreset::Professional, true),
     ];
     for (was, now, stale) in cases {
+        let (world, api, ids) = setup(&[0], CriticIntensity::Full);
         world
             .catalog
-            .store_analysis(ids[0], ID, &stored(was))
+            .store_analysis(ids[0], stored_as(now), &stored(was))
             .unwrap();
         let mut critic = critic_json(true, true, "full", Value::Null);
         critic["preset"] = json!(now);
@@ -578,7 +601,7 @@ fn critiques_of_another_preset_are_stale_and_redone() {
         assert_eq!(
             (status.stale, status.critiqued),
             (usize::from(stale), usize::from(!stale)),
-            "{was:?} -> {now}"
+            "{was:?} -> {now:?}"
         );
     }
 }

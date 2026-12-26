@@ -1,9 +1,10 @@
 import type { BackgroundCritiqueStatus } from "../api";
 import { formatTimeLeft } from "../ai/duration";
+import { styleName } from "../ai/styles";
 import type { Ring } from "./ring";
 import { t } from "../i18n";
 
-/** Photos still to critique: those without one or with an outdated one. */
+/** Critiques still to write: missing ones and outdated ones. */
 export function critiqueLeft(s: BackgroundCritiqueStatus): number {
   return s.missing + s.stale;
 }
@@ -18,7 +19,22 @@ export function critiqueHeadline(s: BackgroundCritiqueStatus): string {
       done: s.critiqued,
       total: s.total,
     });
-  return t("critique.allLine", { total: s.total });
+  return s.styles.length === 0
+    ? t("critique.noStyle")
+    : t("critique.allLine", { count: s.total });
+}
+
+/** How far each style is; nothing when only one runs, as the counts are
+ * its own. */
+export function critiqueStyleLines(s: BackgroundCritiqueStatus): string[] {
+  if (s.styles.length < 2) return [];
+  return s.styles.map((p) =>
+    t("critique.styleLine", {
+      style: styleName(p.style),
+      done: p.critiqued,
+      total: p.total,
+    }),
+  );
 }
 
 /** Redo count, speed and time left; not the headline or failures. */
@@ -28,7 +44,7 @@ export function critiqueExtraLines(s: BackgroundCritiqueStatus): string[] {
   if (s.stale > 0) lines.push(t("critique.redo", { count: s.stale }));
   if (left > 0 && s.seconds_per_photo !== null)
     lines.push(
-      t("critique.perPhoto", { seconds: Math.round(s.seconds_per_photo) }),
+      t("critique.perCritique", { seconds: Math.round(s.seconds_per_photo) }),
     );
   if (left > 0 && s.seconds_left !== null)
     lines.push(
@@ -47,6 +63,7 @@ export function critiqueDetails(s: BackgroundCritiqueStatus): string[] {
   const failed = critiqueFailedLine(s);
   return [
     critiqueHeadline(s),
+    ...critiqueStyleLines(s),
     ...critiqueExtraLines(s),
     ...(failed ? [failed] : []),
   ];
@@ -54,11 +71,12 @@ export function critiqueDetails(s: BackgroundCritiqueStatus): string[] {
 
 /**
  * The header's second pill. N = `critiqued` (current model and rubric),
- * M = `total` (= critiqued + stale + missing, rejects excluded). `null`
- * when the background critic is off, or idle with nothing to do.
+ * M = `total` (= critiqued + stale + missing), both critiques of every
+ * style that runs. `null` when the background critic is off, has no style
+ * to run, or is idle with nothing to do.
  */
 export function critiqueRing(s: BackgroundCritiqueStatus | null): Ring | null {
-  if (!s || !s.enabled) return null;
+  if (!s || !s.enabled || s.styles.length === 0) return null;
   const left = critiqueLeft(s);
   if (left === 0 && !s.running && !s.paused) return null;
   const progress = s.total > 0 ? s.critiqued / s.total : 1;

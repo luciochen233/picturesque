@@ -2,15 +2,13 @@
   import { t } from "../i18n";
   import type { BackgroundCritiqueStatus, CriticIntensity } from "../api";
   import { formatTimeLeft } from "./duration";
-  import { validPercent } from "../settings/percent";
+  import { styleName, type StyleDraft } from "./styles";
 
   interface Props {
     background: boolean;
     intensity: CriticIntensity;
-    /** Share of critiques in the aesthetic score, in percent. */
-    scorePercent: number | null;
-    /** Share of a RAW file's potential in its critique rating, in percent. */
-    potentialPercent: number | null;
+    /** What each style is set to do. */
+    styles: StyleDraft[];
     /** `null` while unknown. */
     progress: BackgroundCritiqueStatus | null;
     /** Whether the critic fields differ from the saved settings. */
@@ -20,8 +18,7 @@
   let {
     background = $bindable(),
     intensity = $bindable(),
-    scorePercent = $bindable(),
-    potentialPercent = $bindable(),
+    styles,
     progress,
     unsaved,
   }: Props = $props();
@@ -41,6 +38,7 @@
     { id: "full", label: "background.full" },
   ];
 
+  const toRun = $derived(styles.filter((s) => s.run).length);
   const done = $derived(
     progress !== null && progress.missing === 0 && progress.stale === 0,
   );
@@ -58,6 +56,15 @@
   <p class="hint muted">
     {t("background.hint")}
   </p>
+  {#if background && toRun === 0}
+    <p class="hint warning" role="note" data-testid="critic-no-style">
+      {t("background.noStyle")}
+    </p>
+  {:else if !background && toRun > 0}
+    <p class="hint muted" role="note" data-testid="critic-styles-wait">
+      {t("background.off", { count: toRun })}
+    </p>
+  {/if}
   {#if background}
     <label class="inline">
       {t("background.intensity")}
@@ -69,48 +76,6 @@
       </select>
     </label>
   {/if}
-  <label class="inline">
-    {t("background.scoreWeight")}
-
-    <input
-      type="number"
-      min="0"
-      max="100"
-      step="5"
-      bind:value={scorePercent}
-      data-testid="critic-score-weight"
-    />
-    {t("background.ofAesthetic")}
-  </label>
-  {#if !validPercent(scorePercent)}
-    <p class="hint error-text" data-testid="critic-score-weight-error">
-      {t("settings.taste.invalid")}
-    </p>
-  {/if}
-  <p class="hint muted">
-    {t("background.scoreHint")}
-  </p>
-  <label class="inline">
-    {t("background.potentialWeight")}
-
-    <input
-      type="number"
-      min="0"
-      max="100"
-      step="5"
-      bind:value={potentialPercent}
-      data-testid="critic-potential-weight"
-    />
-    {t("background.ofCritique")}
-  </label>
-  {#if !validPercent(potentialPercent)}
-    <p class="hint error-text" data-testid="critic-potential-weight-error">
-      {t("settings.taste.invalid")}
-    </p>
-  {/if}
-  <p class="hint muted">
-    {t("background.potentialHint")}
-  </p>
   {#if background}
     <p class="hint muted" data-testid="critic-progress">
       {#if unsaved}
@@ -137,6 +102,19 @@
         {/if}
       {/if}
     </p>
+    {#if !unsaved && progress?.enabled && progress.styles.length > 1}
+      <ul class="hint muted" data-testid="critic-style-progress">
+        {#each progress.styles as s (s.style)}
+          <li>
+            {t("background.styleProgress", {
+              style: styleName(s.style),
+              done: s.critiqued,
+              total: s.total,
+            })}
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </div>
 
@@ -155,12 +133,16 @@
     flex-wrap: wrap;
   }
 
-  input[type="number"] {
-    width: 4.5rem;
-  }
-
   .hint {
     margin: 0;
     font-size: 0.85rem;
+  }
+
+  ul.hint {
+    padding-left: 1.2rem;
+  }
+
+  .warning {
+    color: var(--warn);
   }
 </style>

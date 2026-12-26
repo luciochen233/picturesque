@@ -93,6 +93,50 @@ impl SqliteCatalog {
         Ok(done)
     }
 
+    /// From the `analysis_pending` index alone, like `pending_clause`.
+    pub(super) fn load_analyzed(&self, analyzer: AnalyzerId) -> Result<Vec<PhotoId>, CatalogError> {
+        self.read(|conn| {
+            conn.prepare_cached(
+                "SELECT photo_id FROM analysis INDEXED BY analysis_pending
+                 WHERE analyzer = ?1 AND version = ?2",
+            )
+            .map_err(storage)?
+            .query_map(params![analyzer.name, analyzer.version], |r| {
+                r.get(0).map(PhotoId)
+            })
+            .map_err(storage)?
+            .collect::<Result<_, _>>()
+            .map_err(storage)
+        })
+    }
+
+    /// Finds the critiques in the index first: the way SQLite prefers reads
+    /// every stored result, embeddings included.
+    pub(super) fn load_critiques_by(
+        &self,
+        analyzer: AnalyzerId,
+        model: &str,
+        rubric: &str,
+    ) -> Result<Vec<(PhotoId, bool)>, CatalogError> {
+        self.read(|conn| {
+            conn.prepare_cached(
+                "SELECT a.photo_id, json_extract(a.result, '$.model') IS ?3
+                        AND json_extract(a.result, '$.rubric') IS ?4
+                 FROM analysis i INDEXED BY analysis_pending
+                 CROSS JOIN analysis a ON a.photo_id = i.photo_id AND a.analyzer = i.analyzer
+                 WHERE i.analyzer = ?1 AND i.version = ?2",
+            )
+            .map_err(storage)?
+            .query_map(
+                params![analyzer.name, analyzer.version, model, rubric],
+                |r| Ok((PhotoId(r.get(0)?), r.get(1)?)),
+            )
+            .map_err(storage)?
+            .collect::<Result<_, _>>()
+            .map_err(storage)
+        })
+    }
+
     pub(super) fn save_analysis(
         &self,
         id: PhotoId,

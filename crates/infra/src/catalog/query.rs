@@ -380,6 +380,18 @@ impl SqliteCatalog {
         self.read(|conn| query_page(conn, query))
     }
 
+    pub(super) fn load_matching(&self, query: &PhotoQuery) -> Result<Vec<PhotoId>, CatalogError> {
+        self.read(|conn| {
+            let (clauses, values) = filters(conn, query)?;
+            conn.prepare_cached(&format!("SELECT p.id {FROM} {}", where_sql(&clauses)))
+                .map_err(storage)?
+                .query_map(params_from_iter(values), |r| r.get(0).map(PhotoId))
+                .map_err(storage)?
+                .collect::<Result<_, _>>()
+                .map_err(storage)
+        })
+    }
+
     pub(super) fn photo_facets(
         &self,
         filter: Option<&PhotoQuery>,

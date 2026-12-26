@@ -195,6 +195,13 @@ impl PhotoCatalog for SqliteCatalog {
         self.query_photos(query)
     }
 
+    fn matching_photos(
+        &self,
+        query: &picturesque_app::library::PhotoQuery,
+    ) -> Result<Vec<PhotoId>, CatalogError> {
+        self.load_matching(query)
+    }
+
     fn facets(
         &self,
         filter: Option<&picturesque_app::library::PhotoQuery>,
@@ -473,6 +480,19 @@ impl PhotoCatalog for SqliteCatalog {
         analyzer: AnalyzerId,
     ) -> Result<Vec<(PhotoId, serde_json::Value)>, CatalogError> {
         self.load_analysis_results(analyzer)
+    }
+
+    fn analyzed_photos(&self, analyzer: AnalyzerId) -> Result<Vec<PhotoId>, CatalogError> {
+        self.load_analyzed(analyzer)
+    }
+
+    fn critiques_by(
+        &self,
+        analyzer: AnalyzerId,
+        model: &str,
+        rubric: &str,
+    ) -> Result<Vec<(PhotoId, bool)>, CatalogError> {
+        self.load_critiques_by(analyzer, model, rubric)
     }
 
     fn series_photos(&self) -> Result<Vec<SeriesPhoto>, CatalogError> {

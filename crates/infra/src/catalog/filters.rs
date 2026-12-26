@@ -1,54 +1,16 @@
 //! The filters of a photo query as SQL.
 
 use picturesque_app::analysis::technical::TechnicalAnalyzer;
-use picturesque_app::library::{CameraKey, NumberRange, PhotoQuery, SeriesFilter};
+use picturesque_app::library::{NumberRange, PhotoQuery, SeriesFilter};
 use picturesque_app::ports::catalog::CatalogError;
-use picturesque_core::metadata::Camera;
+use picturesque_core::media::MediaFormat;
 use picturesque_core::ranking::RejectReason;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
 use super::days::day_filter;
+use super::names::Names;
 use super::query::{AUTO_PICKED_SQL, SUGGESTED_REJECT_SQL};
-use super::storage;
-
-/// A camera's make and model as stored (either may be missing).
-type Spelling = (Option<String>, Option<String>);
-
-/// The stored make and model of every camera that displays as `camera`
-/// does (files spell one camera in different ways). Read from the camera
-/// index, so it costs one row per distinct camera.
-fn camera_spellings(conn: &Connection, camera: &CameraKey) -> Result<Vec<Spelling>, CatalogError> {
-    let label = Camera::new(&camera.make, &camera.model).display_name();
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT camera_make, camera_model FROM photo
-             WHERE camera_make IS NOT NULL OR camera_model IS NOT NULL
-             GROUP BY camera_make, camera_model",
-        )
-        .map_err(storage)?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, Option<String>>(0)?,
-                r.get::<_, Option<String>>(1)?,
-            ))
-        })
-        .map_err(storage)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(storage)?;
-    Ok(rows
-        .into_iter()
-        .filter(|(make, model)| {
-            Camera::new(
-                make.as_deref().unwrap_or_default(),
-                model.as_deref().unwrap_or_default(),
-            )
-            .display_name()
-                == label
-        })
-        .collect())
-}
 
 /// SQL for the filters of `query`, with their parameters, including
 /// collapsing series.
@@ -56,14 +18,11 @@ pub(super) fn filters(
     conn: &Connection,
     query: &PhotoQuery,
 ) -> Result<(Vec<String>, Vec<Value>), CatalogError> {
-    let spellings = match &query.camera {
-        Some(camera) => camera_spellings(conn, camera)?,
-        None => Vec::new(),
-    };
-    let (mut clauses, mut values) = photo_filters(query, &spellings, "p", "d");
+    let names = Names::of(conn, query)?;
+    let (mut clauses, mut values) = photo_filters(query, &names, "p", "d");
     if query.collapse_series == Some(true) {
         // Expanded series stay whole.
-        let (inner, inner_values) = photo_filters(query, &spellings, "p2", "d2");
+        let (inner, inner_values) = photo_filters(query, &names, "p2", "d2");
         let expanded = query.expanded_series.as_deref().unwrap_or_default();
         let mut clause = format!("NOT EXISTS ({BETTER_PLACED_SQL}");
         if !expanded.is_empty() {
@@ -103,11 +62,8 @@ pub(super) fn stack_size(
     if query.collapse_series != Some(true) {
         return Ok(("0".to_owned(), Vec::new()));
     }
-    let spellings = match &query.camera {
-        Some(camera) => camera_spellings(conn, camera)?,
-        None => Vec::new(),
-    };
-    let (matching, values) = photo_filters(query, &spellings, "p2", "d2");
+    let names = Names::of(conn, query)?;
+    let (matching, values) = photo_filters(query, &names, "p2", "d2");
     let matching: String = matching.iter().map(|c| format!(" AND {c}")).collect();
     let sql = format!(
         "CASE WHEN EXISTS ({BETTER_PLACED_SQL}{matching}) THEN 0
@@ -121,14 +77,8 @@ pub(super) fn stack_size(
 }
 
 /// SQL for the photo filters of `query`, for the photo table aliased `p`
-/// and the decision table aliased `d`. `spellings` are the stored makes and
-/// models of the camera filtered by (`camera_spellings`).
-fn photo_filters(
-    query: &PhotoQuery,
-    spellings: &[Spelling],
-    p: &str,
-    d: &str,
-) -> (Vec<String>, Vec<Value>) {
+/// and the decision table aliased `d`. `names` are the names it asks for.
+fn photo_filters(query: &PhotoQuery, names: &Names, p: &str, d: &str) -> (Vec<String>, Vec<Value>) {
     let mut clauses = Vec::new();
     let mut values = Vec::new();
     let mut add = |clause: &str, vals: Vec<Value>| {
@@ -144,27 +94,23 @@ fn photo_filters(
     if let Some(city) = &query.city {
         add("p.place_city = ?", vec![Value::Text(city.clone())]);
     }
-    if query.camera.is_some() {
-        // Every spelling of the camera (none: no photo matches).
-        let text = |v: &Option<String>| v.clone().map_or(Value::Null, Value::Text);
-        let any: Vec<&str> = spellings
-            .iter()
-            .map(|_| "(p.camera_make IS ? AND p.camera_model IS ?)")
-            .collect();
-        if any.is_empty() {
-            add("0", Vec::new());
-        } else {
-            add(
-                &format!("({})", any.join(" OR ")),
-                spellings
-                    .iter()
-                    .flat_map(|(make, model)| [text(make), text(model)])
-                    .collect(),
-            );
-        }
+    for (clause, vals) in names.filters() {
+        add(&clause, vals);
     }
     if let Some(lens) = &query.lens {
         add("p.lens = ?", vec![Value::Text(lens.clone())]);
+    }
+    if let Some(formats) = query.formats.as_ref().filter(|f| !f.is_empty()) {
+        let marks = vec!["?"; formats.len()].join(", ");
+        add(
+            &format!(
+                "EXISTS (SELECT 1 FROM asset fa WHERE fa.photo_id = p.id AND fa.format IN ({marks}))"
+            ),
+            formats
+                .iter()
+                .map(|f| Value::Text(MediaFormat::from(*f).as_str().to_owned()))
+                .collect(),
+        );
     }
     let flags = query.flags.as_ref().filter(|f| !f.is_empty());
     let auto_picked = query.auto_picked == Some(true);
@@ -244,8 +190,9 @@ fn photo_filters(
     }
     for project in query.projects.iter().flatten() {
         add(
-            "EXISTS (SELECT 1 FROM project_photo pp WHERE pp.photo_id = p.id
-               AND pp.project_id = ? AND pp.kind <> 'removed')",
+            "EXISTS (SELECT 1 FROM project_photo pp JOIN project ppr ON ppr.id = pp.project_id
+               WHERE pp.photo_id = p.id AND pp.project_id = ? AND pp.kind <> 'removed'
+                 AND NOT ppr.dismissed)",
             vec![Value::Integer(*project)],
         );
     }

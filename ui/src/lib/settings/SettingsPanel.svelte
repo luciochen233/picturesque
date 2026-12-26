@@ -25,6 +25,7 @@
   import SeriesFields from "./SeriesFields.svelte";
   import TasteFields from "./TasteFields.svelte";
   import CriticFields from "../ai/CriticFields.svelte";
+  import { styleName } from "../ai/styles";
   import Reanalyze from "../analysis/Reanalyze.svelte";
 
   interface Props {
@@ -224,6 +225,7 @@
       bind:preset={form.critic.preset}
       bind:rubric={form.critic.rubric}
       bind:background={form.critic.background}
+      bind:styles={form.critic.styles}
       bind:intensity={form.critic.intensity}
       bind:scorePercent={form.critic.scorePercent}
       bind:potentialPercent={form.critic.potentialPercent}
@@ -243,7 +245,13 @@
     >
       {t("settings.save")}
     </button>
-    {#if error}
+    {#if form.unfinishedStyle}
+      <span class="muted" role="status" data-testid="settings-unfinished"
+        >{t("critic.styles.saveBlocked", {
+          style: styleName(form.unfinishedStyle),
+        })}</span
+      >
+    {:else if error}
       <span class="error-text" role="alert" data-testid="settings-error"
         >{error}</span
       >

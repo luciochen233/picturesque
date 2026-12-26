@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
-import { jpeg } from "./fixtures";
+import { jpeg, jpegWithGear } from "./fixtures";
 import { call, importFiles, LIBRARY } from "./helpers";
 
 type Settings = {
@@ -14,12 +14,14 @@ type Settings = {
     preset: string;
     rubric: string | null;
     background: boolean;
+    styles: { style: string; run: boolean; photos: { any: unknown[] } }[];
     intensity: string;
     score_weight: number;
     potential_weight: number;
   };
 };
 
+/** Without `styles`, the main style alone is set to run, for every photo. */
 const CRITIC_DEFAULTS = {
   enabled: false,
   backend: "builtin",
@@ -216,6 +218,23 @@ test("sets up the critic and critiques a photo in the loupe", async ({
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("critique-summary")).toBeVisible();
     expect(asked).toHaveLength(1);
+
+    // Any other style can be asked for, also one that does not run in the
+    // background; it says whether to keep the photo, without advice.
+    await page.getByTestId("critique-style").selectOption("backup");
+    await first.click();
+    await expect(page.getByTestId("critique-summary")).toContainText(
+      "Worth keeping: 8.0/10",
+    );
+    await expect(page.getByTestId("critique")).toContainText("Reasons to keep");
+    await expect(page.getByTestId("critique-advice")).toHaveCount(0);
+    expect(asked).toHaveLength(2);
+    // Both are kept.
+    await page.getByTestId("critique-style").selectOption("amateur");
+    await expect(page.getByTestId("critique-summary")).toContainText(
+      "8.0/10 A calm, well balanced frame.",
+    );
+    expect(asked).toHaveLength(2);
   } finally {
     server.close();
   }
@@ -235,8 +254,17 @@ test("sets up the background critic without starting it", async ({
     .getByRole("button", { name: "Settings" })
     .click();
   await page.getByTestId("critic-enabled").check();
+  await expect(page.getByTestId("critic-styles-wait")).toBeVisible();
   await page.getByTestId("critic-background").check();
+  await expect(page.getByTestId("critic-styles-wait")).toHaveCount(0);
+  await page.getByTestId("critic-run-amateur").uncheck();
+  await expect(page.getByTestId("critic-no-style")).toBeVisible();
+  await page.getByTestId("critic-run-backup").check();
   await page.getByTestId("critic-preset-beginner").check();
+  // The style that counts in the score does not run yet.
+  await expect(page.getByTestId("critic-main-waits")).toBeVisible();
+  await page.getByTestId("critic-run-beginner").check();
+  await expect(page.getByTestId("critic-main-waits")).toHaveCount(0);
   await page.getByTestId("critic-intensity").selectOption("when_idle");
   await page.getByTestId("critic-score-weight").fill("");
   await expect(page.getByTestId("critic-score-weight-error")).toHaveText(
@@ -255,8 +283,113 @@ test("sets up the background critic without starting it", async ({
   expect(settings.critic.background).toBe(true);
   expect(settings.critic.intensity).toBe("when_idle");
   expect(settings.critic.preset).toBe("beginner");
+  expect(
+    settings.critic.styles.filter((s) => s.run).map((s) => s.style),
+  ).toEqual(["beginner", "backup"]);
   expect(settings.critic.score_weight).toBeCloseTo(0.4);
   expect(settings.critic.potential_weight).toBeCloseTo(0.3);
+});
+
+test("chooses which photos a style is for and sees how many", async ({
+  page,
+  request,
+}) => {
+  await importFiles(request, {
+    "rule/z8.JPG": {
+      bytes: jpegWithGear(9320, {
+        make: "NIKON CORPORATION",
+        model: "NIKON Z 8",
+        focal: 85,
+      }),
+      time: new Date("1986-03-03T10:00:00"),
+    },
+    "rule/phone.JPG": {
+      bytes: jpegWithGear(9321, {
+        make: "Apple",
+        model: "iPhone 15",
+        focal: 6.8,
+      }),
+      time: new Date("1986-03-04T10:00:00"),
+    },
+  });
+  await page.goto("/");
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Settings" })
+    .click();
+  await page.getByTestId("critic-enabled").check();
+  const photos = page.getByTestId("critic-photos-backup");
+  await expect(photos).toHaveText("Photos: All photos");
+  await page.getByTestId("critic-choose-backup").click();
+  await page.getByTestId("rule-add-picked").click();
+  await page.getByTestId("rule-add-group").click();
+  await page.getByTestId("rule-add-camera-iPhone").click();
+  await page.getByTestId("rule-narrow").last().click();
+  await page.getByTestId("rule-add-wide").click();
+  await expect(photos).toHaveText(
+    "Photos: Picked, or iPhone and 50 mm or wider",
+  );
+
+  const rule = {
+    any: [
+      { all: [{ kind: "flag", flag: "picked" }] },
+      {
+        all: [
+          { kind: "camera", name: "iPhone" },
+          { kind: "setting", setting: "focal_length", max: 50 },
+        ],
+      },
+    ],
+  };
+  const count = await call<{ photos: number; total: number }>(
+    request,
+    "count_rule_photos",
+    { photos: rule },
+  );
+  expect(count.photos).toBeGreaterThan(0);
+  // At least the Nikon's photo is left out.
+  expect(count.photos).toBeLessThan(count.total);
+  const shown = (n: number) => n.toLocaleString("en");
+  await expect(page.getByTestId("rule-count")).toHaveText(
+    `${shown(count.photos)} of ${shown(count.total)} photos`,
+  );
+
+  // A condition without its value is not saved.
+  const save = page.getByTestId("save-settings");
+  await page.getByTestId("rule-narrow").first().click();
+  await page.getByTestId("rule-more").click();
+  await page.getByTestId("rule-add-lens").click();
+  await expect(page.getByTestId("rule-problem")).toContainText("Choose a lens");
+  await expect(page.getByTestId("settings-unfinished")).toContainText(
+    "Backup-worthy",
+  );
+  await expect(save).toBeDisabled();
+  await page
+    .getByTestId("rule-condition")
+    .filter({ has: page.getByTestId("rule-problem") })
+    .getByTestId("rule-remove")
+    .click();
+  await expect(page.getByTestId("settings-unfinished")).toHaveCount(0);
+  await save.click();
+  await expect(save).toBeDisabled();
+  const { critic } = await call<Settings>(request, "get_settings", null);
+  expect(critic.styles.map((s) => s.style)).toEqual([
+    "professional",
+    "amateur",
+    "beginner",
+    "backup",
+  ]);
+  expect(critic.styles[3]).toEqual({
+    style: "backup",
+    run: false,
+    photos: rule,
+  });
+
+  // Loaded again, it reads the same.
+  await page.reload();
+  await expect(photos).toHaveText(
+    "Photos: Picked, or iPhone and 50 mm or wider",
+  );
 });
 
 test("shows the critique pill and keeps a critique after closing the loupe", async ({
@@ -333,7 +466,7 @@ test("shows the critique pill and keeps a critique after closing the loupe", asy
       .getByRole("button", { name: "Activity" })
       .click();
     await expect(page.getByTestId("activity-critique-count")).toContainText(
-      "photos critiqued",
+      "critiques written",
     );
 
     release();

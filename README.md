@@ -53,11 +53,12 @@ account, no uploads.
   scores, or by describing a photo ("dog on a beach").
 - **AI critic (optional):** a local vision-language model critiques a photo
   (rating, strengths, weaknesses, how to fix it, camera tips), in the photo
-  view or in the background across the library, with Professional, Amateur
-  and Beginner presets, with advice that fits the scene. The critique feeds
-  the aesthetic score.
+  view or in the background, as a professional, amateur or beginner's critic,
+  or says how much the photo is worth keeping. Each style runs for the photos
+  you choose, for example picks only or one camera. One of them feeds the
+  aesthetic score.
 - **Insights:** recurring problems, rating trend by quarter and settings
-  habits across all your critiques.
+  habits across all your critiques, each linked to its photos.
 - **Statistics:** which cameras and lenses give you keepers, and the focal
   lengths you use.
 - **Interoperability:** decisions written to XMP sidecars for darktable,

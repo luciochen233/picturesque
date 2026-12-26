@@ -187,25 +187,26 @@ Photo critiques from a local vision-language model
 (:ref:`features-ai-critique`). In the app: **Settings → AI critic**.
 
 :Type: object with ``enabled``, ``backend``, ``server``, ``model``,
-   ``preset``, ``rubric``, ``background``, ``intensity``,
+   ``preset``, ``rubric``, ``background``, ``styles``, ``intensity``,
    ``score_weight`` and ``potential_weight``
 :Default: ``{ "enabled": false, "backend": "builtin", "server":
    "http://127.0.0.1:11434/v1", "model": "qwen3-vl:4b", "preset":
    "professional", "rubric": null,
-   "background": false, "intensity": "gentle", "score_weight": 0.25,
-   "potential_weight": 0.15 }``
+   "background": false, "styles": […], "intensity": "gentle",
+   "score_weight": 0.25, "potential_weight": 0.15 }``, with
+   ``professional`` as the only style that runs
 :Values: ``backend``: ``builtin`` (the downloaded Qwen3-VL model, run by
    the app) or ``server``. ``server``: base address of an OpenAI-compatible
    API, ``http://`` or ``https://``. ``model``: a model the server has
-   (``server`` only). ``preset``: who the critique is written for,
-   ``professional`` (strict; the original critic), ``amateur`` or
-   ``beginner`` (:ref:`features-ai-critique-presets`); settings saved
-   before presets existed load as ``professional``. Changing it marks
-   earlier critiques as outdated. ``rubric``: the custom rubric, what the
+   (``server`` only). ``preset``: the main style, whose ratings count in
+   the aesthetic score: ``professional``, ``amateur`` or ``beginner``
+   (:ref:`features-ai-critique-presets`); settings saved before styles
+   existed load as ``professional``. ``rubric``: the custom rubric, what the
    model judges, at most 4,000 characters; ``null`` or empty uses the
-   default rubric. It works with every preset.
-   ``background``: critique the whole library in the background, one
-   photo at a time, except rejects. Needs ``enabled`` (:ref:`features-ai-critique-background`).
+   default rubric. It works with every style but ``backup``.
+   ``background``: write critiques in the background, one at a time, in the
+   styles that run. Needs ``enabled`` (:ref:`features-ai-critique-background`).
+   ``styles``: what runs for which photos, see below.
    ``intensity``: ``gentle`` (low priority and half the processor threads;
    waits during imports and analysis and on battery, Linux only for now),
    ``when_idle`` (full speed, only after three minutes without using the
@@ -217,6 +218,52 @@ Photo critiques from a local vision-language model
    the critique rating moves toward the rating the critic says the photo
    could reach after editing, 0–1 (shown as a percentage, step 5, in
    Settings); 0 turns it off (:ref:`features-ai-critique-score`).
+
+``styles`` has one entry for each of ``professional``, ``amateur``,
+``beginner`` and ``backup``: whether the background critic runs it, and for
+which photos (:ref:`features-ai-critique-rules`).
+
+.. code-block:: json
+
+   { "style": "backup", "run": true,
+     "photos": { "any": [
+       { "all": [{ "kind": "flag", "flag": "picked" }] },
+       { "all": [{ "kind": "camera", "name": "iPhone" },
+                 { "kind": "rating", "min": 4 }] } ] } }
+
+A photo is taken when it meets all conditions of at least one group. An
+empty ``any`` takes every photo. Entries left out do not run; settings saved
+before ``styles`` existed run their ``preset`` for every photo. At most 20
+groups of 20 conditions:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``kind``
+     - Fields
+   * - ``flag``
+     - ``flag``: ``picked``, ``auto_picked`` (suggested by the app) or
+       ``unflagged`` (neither picked nor rejected)
+   * - ``rating``
+     - ``min``: at least this many stars, 1–5
+   * - ``best``
+     - None. The best photo of its series, or in no series
+   * - ``format``
+     - ``format``: ``raw``, ``jpeg``, ``heif``, ``png``, ``tiff`` or
+       ``webp``
+   * - ``camera``, ``lens``
+     - ``name``: part of the name the app shows. Upper and lower case,
+       spaces, ``-`` and ``_`` do not matter; a number must be whole
+       (``Z 5`` is not in ``Z 50``)
+   * - ``setting``
+     - ``setting``: ``iso``, ``shutter`` (seconds), ``aperture`` (the
+       f-number) or ``focal_length`` (mm); ``min`` and ``max``, both
+       included, one of them optional
+   * - ``faces``
+     - ``min`` and ``max``, one of them optional. Photos the face models have
+       not looked at yet do not match
+   * - ``project``
+     - ``id``
 
 .. _reference-settings-import:
 
@@ -325,7 +372,13 @@ API
                     "server": "http://127.0.0.1:11434/v1",
                     "model": "qwen3-vl:4b",
                     "preset": "professional", "rubric": null,
-                    "background": false, "intensity": "gentle",
+                    "background": false,
+                    "styles": [
+                      { "style": "professional", "run": true, "photos": { "any": [] } },
+                      { "style": "amateur", "run": false, "photos": { "any": [] } },
+                      { "style": "beginner", "run": false, "photos": { "any": [] } },
+                      { "style": "backup", "run": false, "photos": { "any": [] } } ],
+                    "intensity": "gentle",
                     "score_weight": 0.25,
                     "potential_weight": 0.15 },
         "onboarding": { "tour_done": false },

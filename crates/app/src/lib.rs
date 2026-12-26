@@ -26,6 +26,7 @@ pub mod ports;
 pub mod projects;
 pub mod reject_delete;
 pub mod rejects;
+pub mod rules;
 pub mod scan;
 pub mod search;
 pub mod series;

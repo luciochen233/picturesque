@@ -56,7 +56,9 @@ use crate::series::{
     AssignSeriesArgs, ChooseBestArgs, EditSeriesArgs, MergeSeriesArgs, SeriesService,
     SplitSeriesArgs,
 };
-use crate::settings::{DeleteAfterImport, SettingsError, SettingsService, SettingsUpdate};
+use crate::settings::{
+    CriticPreset, DeleteAfterImport, PhotoRule, SettingsError, SettingsService, SettingsUpdate,
+};
 use crate::sidecars::SidecarService;
 use crate::templates::{self, PreviewTemplateArgs};
 use crate::thumbnails::{ImageSize, ThumbnailError, ThumbnailService};
@@ -468,8 +470,30 @@ impl Api {
 pub struct CritiqueArgs {
     #[ts(type = "number")]
     pub photo_id: i64,
+    /// The main style (`critic.preset`) when absent.
+    #[serde(default)]
+    #[ts(optional)]
+    pub style: Option<CriticPreset>,
     /// Ask the model again even if a critique is stored.
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub refresh: bool,
+}
+
+/// Arguments of `count_rule_photos`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RuleCountArgs {
+    pub photos: PhotoRule,
+}
+
+/// Returned by `count_rule_photos`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct RuleCount {
+    /// Photos the rule matches, rejects excluded.
+    pub photos: usize,
+    /// Every photo but rejects.
+    pub total: usize,
 }

@@ -1,8 +1,21 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BackgroundCritiqueStatus, CriticStatus } from "../api";
+import type {
+  BackgroundCritiqueStatus,
+  CriticPreset,
+  CriticStatus,
+  StyleProgress,
+} from "../api";
 import { validPercent } from "../settings/percent";
 import CriticFields from "./CriticFields.svelte";
+import { styleDrafts } from "./styles";
+
+vi.mock("../api", async (original) => ({
+  ...(await original<typeof import("../api")>()),
+  photoFacets: async () => ({ cameras: [], lenses: [] }),
+  projects: async () => [],
+  countRulePhotos: async () => ({ photos: 12, total: 15 }),
+}));
 
 afterEach(cleanup);
 
@@ -28,6 +41,18 @@ const STATUS: CriticStatus = {
   default_rubric: "- Composition",
 };
 
+const progressOf = (style: CriticPreset, total: number): StyleProgress => ({
+  style,
+  critiqued: 120,
+  stale: 0,
+  missing: total - 120,
+  total,
+});
+
+/** Every style, of which these run, for every photo. */
+const running = (...run: CriticPreset[]) =>
+  styleDrafts(run.map((style) => ({ style, run: true, photos: { any: [] } })));
+
 const PROGRESS: BackgroundCritiqueStatus = {
   enabled: true,
   running: false,
@@ -37,6 +62,7 @@ const PROGRESS: BackgroundCritiqueStatus = {
   missing: 880,
   failed: 0,
   total: 1000,
+  styles: [progressOf("amateur", 1000)],
   seconds_per_photo: 15,
   seconds_left: 13_200,
 };
@@ -51,6 +77,7 @@ function setup(props: Partial<Record<string, unknown>> = {}) {
     preset: "amateur",
     rubric: "",
     background: true,
+    styles: running("amateur"),
     intensity: "gentle",
     scorePercent: 25,
     potentialPercent: 15,
@@ -107,11 +134,47 @@ describe("CriticFields background critique", () => {
   it("shows progress with the time left", () => {
     setup();
     expect(screen.getByTestId("critic-progress")).toHaveTextContent(
-      "120 of 1,000 photos critiqued. about 4 h left.",
+      "120 of 1,000 critiques written. about 4 h left.",
     );
+    // With one style, its progress is the whole.
+    expect(screen.queryByTestId("critic-style-progress")).toBeNull();
   });
 
-  it("shows stale photos and that it is running", () => {
+  it("shows progress per style when more than one runs", () => {
+    setup({
+      styles: running("amateur", "backup"),
+      progress: {
+        ...PROGRESS,
+        styles: [progressOf("amateur", 1000), progressOf("backup", 200)],
+      },
+    });
+    const styles = screen.getByTestId("critic-style-progress");
+    expect(styles).toHaveTextContent("Amateur: 120 of 1,000");
+    expect(styles).toHaveTextContent("Backup-worthy: 120 of 200");
+  });
+
+  it("says when styles wait for the switch, or none is set to run", async () => {
+    setup({ background: false, styles: running("amateur", "backup") });
+    expect(screen.getByTestId("critic-styles-wait")).toHaveTextContent(
+      "the 2 styles set to run below wait until you turn this on",
+    );
+    await fireEvent.click(screen.getByTestId("critic-background"));
+    expect(screen.queryByTestId("critic-styles-wait")).toBeNull();
+    expect(screen.queryByTestId("critic-no-style")).toBeNull();
+    cleanup();
+
+    setup({ styles: running() });
+    expect(screen.getByTestId("critic-no-style")).toHaveTextContent(
+      "No style is set to run, so nothing is critiqued.",
+    );
+    cleanup();
+    // Off, and nothing would run anyway: nothing to explain.
+    setup({ background: false, styles: running() });
+    expect(screen.queryByTestId("critic-styles-wait")).toBeNull();
+    expect(screen.queryByTestId("critic-no-style")).toBeNull();
+  });
+
+  it("shows stale critiques and that it is running", () => {
     setup({ progress: { ...PROGRESS, stale: 30, running: true } });
     const text = screen.getByTestId("critic-progress");
     expect(text).toHaveTextContent("30 to redo with the new model or rubric.");
@@ -243,21 +306,95 @@ describe("CriticFields", () => {
   });
 });
 
-describe("CriticFields critique style", () => {
-  it("shows the saved style and lets another be picked", async () => {
-    setup({ preset: "professional" });
-    expect(screen.getByTestId("critic-preset-professional")).toBeChecked();
-    expect(screen.getByTestId("critic-preset-amateur")).not.toBeChecked();
-    expect(screen.getByTestId("critic-preset-hint")).toHaveTextContent(
-      "outdated",
+describe("CriticFields critique styles", () => {
+  it("lists every style with its photos, and switches them one by one", async () => {
+    setup({
+      styles: styleDrafts([
+        { style: "professional", run: true, photos: { any: [] } },
+        {
+          style: "backup",
+          run: false,
+          photos: {
+            any: [
+              { all: [{ kind: "flag", flag: "picked" }] },
+              {
+                all: [
+                  { kind: "camera", name: "iPhone" },
+                  { kind: "setting", setting: "focal_length", max: 50 },
+                ],
+              },
+            ],
+          },
+        },
+      ]),
+    });
+    expect(screen.getByTestId("critic-photos-professional")).toHaveTextContent(
+      "Photos: All photos",
     );
-    await fireEvent.click(screen.getByTestId("critic-preset-beginner"));
-    expect(screen.getByTestId("critic-preset-beginner")).toBeChecked();
-    expect(screen.getByTestId("critic-preset-professional")).not.toBeChecked();
+    expect(screen.getByTestId("critic-photos-backup")).toHaveTextContent(
+      "Photos: Picked, or iPhone and 50 mm or wider",
+    );
+    const backup = screen.getByRole("switch", {
+      name: "Run in the background: Backup-worthy",
+    });
+    expect(backup).not.toBeChecked();
+    expect(backup).toHaveAccessibleDescription(/keep/);
+    await fireEvent.click(backup);
+    expect(backup).toBeChecked();
+    expect(screen.getByTestId("critic-run-professional")).toBeChecked();
+    expect(screen.getByTestId("critic-run-amateur")).not.toBeChecked();
   });
 
-  it("hides the style while critiques are off", () => {
+  it("opens the photos of one style at a time", async () => {
+    setup();
+    const amateur = screen.getByTestId("critic-choose-amateur");
+    expect(amateur).toHaveAttribute("aria-expanded", "false");
+    await fireEvent.click(amateur);
+    expect(
+      screen.getByRole("group", { name: "Photos for Amateur" }),
+    ).toBeVisible();
+    await fireEvent.click(screen.getByTestId("critic-choose-backup"));
+    expect(screen.getAllByTestId("rule-editor")).toHaveLength(1);
+    expect(amateur).toHaveAttribute("aria-expanded", "false");
+    await fireEvent.click(screen.getByTestId("rule-add-picked"));
+    expect(screen.getByTestId("critic-photos-backup")).toHaveTextContent(
+      "Photos: Picked",
+    );
+    expect(screen.getByTestId("critic-photos-amateur")).toHaveTextContent(
+      "Photos: All photos",
+    );
+    await fireEvent.click(screen.getByTestId("critic-choose-backup"));
+    expect(screen.queryByTestId("rule-editor")).toBeNull();
+  });
+
+  it("says what an unfinished rule needs, also when it is closed", async () => {
+    setup();
+    await fireEvent.click(screen.getByTestId("critic-choose-amateur"));
+    await fireEvent.click(screen.getByTestId("rule-more"));
+    await fireEvent.click(screen.getByTestId("rule-add-camera"));
+    await fireEvent.click(screen.getByTestId("critic-choose-amateur"));
+    expect(screen.getByTestId("critic-photos-amateur")).toHaveTextContent(
+      "Photos: not finished. Choose a camera or type part of its name.",
+    );
+  });
+
+  it("lets one quality style count in the score, never Backup-worthy", async () => {
+    setup({ preset: "professional" });
+    expect(screen.getByTestId("critic-preset-professional")).toBeChecked();
+    expect(screen.queryByTestId("critic-preset-backup")).toBeNull();
+    // Only Amateur runs.
+    expect(screen.getByTestId("critic-main-waits")).toHaveTextContent(
+      "Professional does not run in the background",
+    );
+    await fireEvent.click(screen.getByTestId("critic-preset-amateur"));
+    expect(screen.getByTestId("critic-preset-amateur")).toBeChecked();
+    expect(screen.getByTestId("critic-preset-professional")).not.toBeChecked();
+    expect(screen.queryByTestId("critic-main-waits")).toBeNull();
+  });
+
+  it("hides the styles while critiques are off", () => {
     setup({ enabled: false });
     expect(screen.queryByTestId("critic-preset-amateur")).toBeNull();
+    expect(screen.queryByTestId("critic-style-amateur")).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ const REPLY: &str = r#"Sure! {"rating": 7.5, "summary": " Warm light on a calm l
 
 /// A library with one photo and a server that has `models`, critiques
 /// from the server.
-fn setup(enabled: bool, models: Option<&[&str]>) -> (TestWorld, Api, i64) {
+pub(super) fn setup(enabled: bool, models: Option<&[&str]>) -> (TestWorld, Api, i64) {
     let critic = CriticSettings {
         enabled,
         backend: CriticEngine::Server,
@@ -82,18 +82,33 @@ fn setup_with(
     (world, api, id.0)
 }
 
+/// The first critique `get_critiques` lists, or null.
+fn shown(api: &Api, id: i64) -> Value {
+    let mut listed = api
+        .call("get_critiques", json!({ "photo_id": id }))
+        .unwrap();
+    listed.get_mut(0).map(Value::take).unwrap_or_default()
+}
+
 #[test]
 fn parses_the_first_json_object_of_a_reply() {
-    let c = Critique::parse(REPLY).unwrap();
+    let c = Critique::parse(CriticPreset::Professional, REPLY).unwrap();
     assert_eq!(c.rating, 7.5);
     assert_eq!(c.summary, "Warm light on a calm lake.");
     assert_eq!(c.strengths, ["golden light", "clean horizon"]);
     assert_eq!(c.weaknesses, ["kayaks too small"]);
 
-    let thought = Critique::parse(r#"<think>{maybe} hmm</think>{"rating": 6, "summary": "Fine"}"#);
+    let thought = Critique::parse(
+        CriticPreset::Professional,
+        r#"<think>{maybe} hmm</think>{"rating": 6, "summary": "Fine"}"#,
+    );
     assert_eq!(thought.unwrap().summary, "Fine");
 
-    let high = Critique::parse(r#"{"rating": 12, "summary": "Wow"}"#).unwrap();
+    let high = Critique::parse(
+        CriticPreset::Professional,
+        r#"{"rating": 12, "summary": "Wow"}"#,
+    )
+    .unwrap();
     assert_eq!((high.rating, high.strengths.len()), (10.0, 0));
     for bad in [
         "I cannot judge photos.",
@@ -101,7 +116,11 @@ fn parses_the_first_json_object_of_a_reply() {
         r#"{"rating": 5, "summary": "  "}"#,
         r#"{"rating": "good", "summary": "Nice"}"#,
     ] {
-        assert_eq!(Critique::parse(bad), None, "{bad}");
+        assert_eq!(
+            Critique::parse(CriticPreset::Professional, bad),
+            None,
+            "{bad}"
+        );
     }
 }
 
@@ -129,10 +148,7 @@ fn recognizes_servers_on_this_computer() {
 #[test]
 fn critiques_once_and_keeps_the_critique_for_the_model_and_rubric() {
     let (world, api, id) = setup(true, Some(&["qwen3-vl:4b"]));
-    assert_eq!(
-        api.call("get_critique", json!({ "photo_id": id })).unwrap(),
-        Value::Null
-    );
+    assert_eq!(shown(&api, id), Value::Null);
 
     let view = api
         .call("critique_photo", json!({ "photo_id": id }))
@@ -156,10 +172,7 @@ fn critiques_once_and_keeps_the_critique_for_the_model_and_rubric() {
     assert_eq!(q.max_edge, MAX_EDGE);
 
     // Stored: shown again without asking.
-    assert_eq!(
-        api.call("get_critique", json!({ "photo_id": id })).unwrap(),
-        view
-    );
+    assert_eq!(shown(&api, id), view);
     api.call("critique_photo", json!({ "photo_id": id }))
         .unwrap();
     assert_eq!(world.critic.asked.lock().unwrap().len(), 1);
@@ -173,12 +186,12 @@ fn critiques_once_and_keeps_the_critique_for_the_model_and_rubric() {
         .catalog
         .store_analysis(
             PhotoId(id),
-            ID,
+            stored_as(CriticPreset::Professional),
             &json!({ "model": "qwen3-vl:4b", "rubric": fingerprint(DEFAULT_RUBRIC),
                      "critique": { "rating": 7.0, "summary": "Old." } }),
         )
         .unwrap();
-    let old = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+    let old = shown(&api, id);
     assert_eq!(
         (&old["summary"], &old["outdated"]),
         (&json!("Old."), &json!(true))
@@ -194,7 +207,7 @@ fn critiques_once_and_keeps_the_critique_for_the_model_and_rubric() {
                             "model": "qwen3-vl:4b", "rubric": "Only the light." } }),
     )
     .unwrap();
-    let old = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+    let old = shown(&api, id);
     assert_eq!(old["outdated"], true);
     assert_eq!(old["model"], "qwen3-vl:4b");
     let fresh = api
@@ -326,7 +339,7 @@ fn the_builtin_critic_uses_the_downloaded_model() {
                             "model": "qwen3-vl:4b", "rubric": null } }),
     )
     .unwrap();
-    let old = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+    let old = shown(&api, id);
     assert_eq!(
         (&old["model"], &old["outdated"]),
         (&json!(BUILTIN_MODEL), &json!(true))
@@ -359,7 +372,7 @@ fn says_when_the_builtin_critic_is_not_installed() {
 
 #[test]
 fn schema_lists_the_flaws_first_and_the_rating_last() {
-    let schema = Critique::schema();
+    let schema = Critique::schema(CriticPreset::Professional);
     let keys: Vec<_> = schema["properties"].as_object().unwrap().keys().collect();
     assert_eq!(
         keys,
@@ -388,7 +401,7 @@ const FULL_REPLY: &str = r#"{"weaknesses": ["blown sky", "tilted"], "issues": ["
 
 #[test]
 fn parses_the_advice_of_version_four() {
-    let c = Critique::parse(FULL_REPLY).unwrap();
+    let c = Critique::parse(CriticPreset::Professional, FULL_REPLY).unwrap();
     // unknown category dropped, duplicate removed
     assert_eq!(c.issues, [Issue::Exposure, Issue::Horizon]);
     // never below the rating
@@ -423,7 +436,7 @@ fn clamps_and_tolerates_the_potential_and_the_verdict() {
         let reply = format!(
             r#"{{"rating": 5, "summary": "Ok", "potential": {potential}, "fixable": {fixable}}}"#
         );
-        let c = Critique::parse(&reply).expect(&reply);
+        let c = Critique::parse(CriticPreset::Professional, &reply).expect(&reply);
         assert_eq!(c.potential, want_potential, "{reply}");
         assert_eq!(c.fixable, want_fixable, "{reply}");
     }
@@ -437,9 +450,9 @@ fn an_older_stored_critique_has_no_advice_and_is_outdated() {
         "rating": 6.0, "summary": "Old.", "strengths": ["a"], "weaknesses": ["b"] } });
     world
         .catalog
-        .store_analysis(PhotoId(id), ID, &stored)
+        .store_analysis(PhotoId(id), stored_as(CriticPreset::Professional), &stored)
         .unwrap();
-    let view = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+    let view = shown(&api, id);
     assert_eq!(view["outdated"], true);
     assert_eq!(view["summary"], "Old.");
     assert_eq!(view["issues"], json!([]));
@@ -455,7 +468,7 @@ fn a_new_critique_keeps_its_advice_when_stored_and_viewed() {
     let made = api
         .call("critique_photo", json!({ "photo_id": id }))
         .unwrap();
-    let shown = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+    let shown = shown(&api, id);
     assert_eq!(made, shown);
     assert_eq!(shown["issues"], json!(["exposure", "horizon"]));
     assert_eq!(shown["potential"], 4.0);
@@ -479,7 +492,7 @@ fn advice_that_contradicts_itself_is_not_stored_or_shown() {
     let made = api
         .call("critique_photo", json!({ "photo_id": id }))
         .unwrap();
-    let shown = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+    let shown = shown(&api, id);
     assert_eq!(made, shown);
     assert_eq!(shown["camera_tips"], json!(["Use ISO 100."]));
     assert_eq!(
@@ -568,7 +581,7 @@ fn the_prompt_names_the_shot_data_and_the_format_only_when_known() {
         };
         let mut p = photo(exposure, name, format);
         p.metadata.gps = Some(GeoPoint::new(38.7223, -9.1393).unwrap());
-        let got = user_prompt(&p);
+        let got = user_prompt(CriticPreset::Professional, &p);
         assert_eq!(got, want);
         for leak in ["secret", "38.72", "9.13", "GPS"] {
             assert!(!got.contains(leak), "{got}");
@@ -613,7 +626,7 @@ fn the_prompt_names_the_camera_and_lens_only_when_known() {
             .unwrap(),
         };
         assert_eq!(
-            user_prompt(&photo),
+            user_prompt(CriticPreset::Professional, &photo),
             format!("Critique this photo.{want} The original is a RAW file."),
             "{camera:?} {lens:?}"
         );
@@ -637,12 +650,13 @@ fn a_long_lens_name_is_cut_before_it_reaches_the_model() {
         }])
         .unwrap(),
     };
-    assert!(user_prompt(&photo).len() < 150);
+    assert!(user_prompt(CriticPreset::Professional, &photo).len() < 150);
 }
 
 #[test]
 fn the_specific_issue_kinds_parse_and_the_schema_offers_only_them() {
     let c = Critique::parse(
+        CriticPreset::Professional,
         r#"{"summary": "A blurry, overexposed walk.", "rating": 3,
         "issues": ["overexposed", "subject_placement", "motion_blur", "exposure"]}"#,
     )
@@ -656,7 +670,9 @@ fn the_specific_issue_kinds_parse_and_the_schema_offers_only_them() {
             Issue::Exposure
         ]
     );
-    let offered = Critique::schema()["properties"]["issues"]["items"]["enum"].clone();
+    let offered =
+        Critique::schema(CriticPreset::Professional)["properties"]["issues"]["items"]["enum"]
+            .clone();
     let offered: Vec<&str> = offered
         .as_array()
         .unwrap()
@@ -695,10 +711,10 @@ fn an_older_critique_stays_visible_and_is_redone_on_request() {
             "rating": 7.0, "summary": "Old.", "strengths": [], "weaknesses": [] } });
         world
             .catalog
-            .store_analysis(PhotoId(id), ID, &stored)
+            .store_analysis(PhotoId(id), stored_as(CriticPreset::Professional), &stored)
             .unwrap();
 
-        let view = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+        let view = shown(&api, id);
         assert_eq!(view["outdated"], outdated, "{model} {same_rubric}");
         assert_eq!(view["model"], model);
         assert_eq!(view["summary"], "Old.");
@@ -710,9 +726,11 @@ fn an_older_critique_stays_visible_and_is_redone_on_request() {
     }
 }
 
+/// The one critique photos had before there were several styles may be from
+/// another style than the one it is stored under.
 #[test]
-fn changing_the_preset_makes_a_critique_outdated() {
-    // (stored preset, current preset, outdated)
+fn a_critique_written_in_another_style_is_outdated() {
+    // (written in, stored under, outdated)
     let cases = [
         (
             CriticPreset::Professional,
@@ -735,9 +753,9 @@ fn changing_the_preset_makes_a_critique_outdated() {
             "critique": { "rating": 7.0, "summary": "Old.", "strengths": [], "weaknesses": [] } });
         world
             .catalog
-            .store_analysis(PhotoId(id), ID, &stored)
+            .store_analysis(PhotoId(id), stored_as(now), &stored)
             .unwrap();
-        let view = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+        let view = shown(&api, id);
         assert_eq!(view["outdated"], outdated, "{was:?} -> {now:?}");
     }
 }
@@ -761,7 +779,7 @@ fn a_new_critique_is_written_with_the_presets_prompt_and_key() {
                 .contains(&system_prompt(preset, DEFAULT_RUBRIC))
         );
         drop(asked);
-        let view = api.call("get_critique", json!({ "photo_id": id })).unwrap();
+        let view = shown(&api, id);
         assert_eq!(view["outdated"], false);
     }
 }

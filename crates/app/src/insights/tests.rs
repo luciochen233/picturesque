@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::api::{Api, ApiErrorCode};
-use crate::critic::ID;
+use crate::critic::stored_as;
+use crate::settings::CriticPreset;
 use crate::testing::{FakeMetadata, MemFs, TestWorld, fake_hash};
 
 fn world() -> TestWorld {
@@ -45,14 +46,28 @@ fn add_photo(world: &TestWorld, name: &str, days: i64, iso: u32) -> PhotoId {
 }
 
 fn critique(world: &TestWorld, id: PhotoId, critique: Value) {
+    critique_as(world, CriticPreset::Professional, id, critique);
+}
+
+fn critique_as(world: &TestWorld, style: CriticPreset, id: PhotoId, critique: Value) {
     world
         .catalog
         .store_analysis(
             id,
-            ID,
+            stored_as(style),
             &json!({ "model": "m", "rubric": "r", "critique": critique }),
         )
         .unwrap();
+}
+
+/// The insights in the style the tests' critiques are in.
+fn insights(world: &TestWorld) -> LibraryInsights {
+    library_insights(&*world.catalog, CriticPreset::Professional).unwrap()
+}
+
+/// The photos and ratings of a row.
+fn row(photos: &[RatedPhoto]) -> Vec<(i64, f32)> {
+    photos.iter().map(|p| (p.photo_id, p.rating)).collect()
 }
 
 #[test]
@@ -60,7 +75,7 @@ fn a_library_without_critiques_has_empty_insights() {
     let w = world();
     add_photo(&w, "a.jpg", 0, 100);
 
-    let i = library_insights(&*w.catalog).unwrap();
+    let i = insights(&w);
 
     assert_eq!((i.critiques, i.with_issues, i.min_critiques), (0, 0, 10));
     assert_eq!(
@@ -68,6 +83,7 @@ fn a_library_without_critiques_has_empty_insights() {
         (None, None, None)
     );
     assert!(i.issues.is_empty() && i.trend.is_empty() && i.habits.is_empty());
+    assert!(i.styles.is_empty() && i.highest.is_empty() && i.lowest.is_empty());
 }
 
 #[test]
@@ -92,7 +108,7 @@ fn photos_without_a_capture_date_have_no_as_of_and_no_trend() {
         json!({ "rating": 5.0, "summary": "s", "issues": ["focus"] }),
     );
 
-    let i = library_insights(&*w.catalog).unwrap();
+    let i = insights(&w);
 
     assert_eq!((i.critiques, i.as_of), (1, None));
     assert!(i.trend.is_empty());
@@ -120,7 +136,7 @@ fn stored_critiques_become_issues_trend_and_examples() {
     critique(&w, before_v4, json!({ "rating": 7.0, "summary": "s" }));
     critique(&w, unrated, json!({ "summary": "s" }));
 
-    let i = library_insights(&*w.catalog).unwrap();
+    let i = insights(&w);
 
     assert_eq!((i.critiques, i.with_issues), (3, 2));
     assert_eq!(i.as_of.as_deref(), Some("2026-10-01"));
@@ -138,7 +154,7 @@ fn stored_critiques_become_issues_trend_and_examples() {
 }
 
 #[test]
-fn the_command_takes_no_arguments_and_serializes_the_shape() {
+fn the_command_serializes_the_shape_and_refuses_unknown_arguments() {
     let w = world();
     let id = add_photo(&w, "a.jpg", 0, 100);
     critique(
@@ -157,4 +173,182 @@ fn the_command_takes_no_arguments_and_serializes_the_shape() {
     assert_eq!(v["half_life_days"], 365.0);
     let err = api.call("library_insights", json!({ "x": 1 })).unwrap_err();
     assert_eq!(err.code, ApiErrorCode::InvalidArguments);
+}
+
+#[test]
+fn the_command_is_about_the_main_style_unless_another_is_named() {
+    let w = world();
+    let id = add_photo(&w, "a.jpg", 0, 100);
+    let named = json!({ "rating": 4.0, "summary": "s", "issues": ["focus"] });
+    critique_as(&w, CriticPreset::Beginner, id, named.clone());
+    critique_as(&w, CriticPreset::Amateur, id, named);
+    let api = Api::new(w.context()).unwrap();
+    let main = json!({ "critic": { "preset": "beginner" } });
+    api.call("update_settings", main).unwrap();
+
+    // (arguments, the style, its critiques)
+    let cases = [
+        (Value::Null, "beginner", 1),
+        (json!({}), "beginner", 1),
+        (json!({ "style": null }), "beginner", 1),
+        (json!({ "style": "amateur" }), "amateur", 1),
+        // Without critiques of its own it still says which styles have some.
+        (json!({ "style": "backup" }), "backup", 0),
+    ];
+    for (args, style, critiques) in cases {
+        let v = api.call("library_insights", args.clone()).unwrap();
+        assert_eq!(
+            (&v["style"], &v["critiques"]),
+            (&json!(style), &json!(critiques)),
+            "{args}"
+        );
+        assert_eq!(
+            v["styles"],
+            json!([
+                { "style": "amateur", "critiques": 1 },
+                { "style": "beginner", "critiques": 1 },
+            ]),
+            "{args}"
+        );
+    }
+
+    let bad = json!({ "style": "poetic" });
+    let err = api.call("library_insights", bad).unwrap_err();
+    assert_eq!(err.code, ApiErrorCode::InvalidArguments);
+    for word in ["library_insights", "poetic", "professional", "backup"] {
+        assert!(err.message.contains(word), "{}", err.message);
+    }
+}
+
+#[test]
+fn styles_are_counted_apart_and_in_their_own_order() {
+    let w = world();
+    let ids: Vec<_> = (0..3)
+        .map(|i| add_photo(&w, &format!("{i}.jpg"), i, 100))
+        .collect();
+    let plain = |rating: f32| json!({ "rating": rating, "summary": "s" });
+    critique_as(&w, CriticPreset::Backup, ids[0], plain(0.0));
+    critique_as(&w, CriticPreset::Backup, ids[1], plain(9.0));
+    critique(&w, ids[2], plain(5.0));
+    // Without a rating it says nothing.
+    critique(&w, ids[0], json!({ "summary": "s" }));
+
+    let i = insights(&w);
+
+    let styles: Vec<_> = i.styles.iter().map(|s| (s.style, s.critiques)).collect();
+    assert_eq!(
+        styles,
+        [(CriticPreset::Professional, 1), (CriticPreset::Backup, 2)]
+    );
+    assert_eq!((i.critiques, i.mean_rating), (1, Some(5.0)));
+}
+
+#[test]
+fn the_highest_and_lowest_rated_photos_come_with_their_summary() {
+    let w = world();
+    let ids: Vec<_> = [6.0, 9.5, 2.0, 3.5]
+        .into_iter()
+        .enumerate()
+        .map(|(i, rating)| {
+            let id = add_photo(&w, &format!("{i}.jpg"), i as i64, 100);
+            let summary = format!("Rated {rating}.");
+            critique(&w, id, json!({ "rating": rating, "summary": summary }));
+            id.0
+        })
+        .collect();
+
+    let i = insights(&w);
+
+    assert_eq!(row(&i.highest), [(ids[1], 9.5), (ids[0], 6.0)]);
+    assert_eq!(row(&i.lowest), [(ids[2], 2.0), (ids[3], 3.5)]);
+    assert_eq!(i.highest[0].summary, "Rated 9.5.");
+    assert_eq!(i.lowest[0].summary, "Rated 2.");
+}
+
+#[test]
+fn backup_critiques_rate_from_zero_and_name_no_problems() {
+    let w = world();
+    let ids: Vec<_> = (0..12)
+        .map(|i| {
+            let id = add_photo(&w, &format!("{i}.jpg"), i, 6400);
+            // A model that names problems all the same is not believed.
+            let kept = json!({ "rating": i % 4, "summary": "s", "issues": ["noise"] });
+            critique_as(&w, CriticPreset::Backup, id, kept);
+            id.0
+        })
+        .collect();
+
+    let i = library_insights(&*w.catalog, CriticPreset::Backup).unwrap();
+
+    assert_eq!((i.critiques, i.with_issues), (12, 0));
+    assert_eq!(i.mean_rating, Some(1.5));
+    assert!(i.issues.is_empty() && i.habits.is_empty() && i.advice.is_empty());
+    assert!(!i.trend.is_empty());
+    // Three out of ten is the most here, but nothing to keep for that.
+    assert!(i.highest.is_empty());
+    let lowest: Vec<_> = [0, 4, 8, 1, 5, 9]
+        .into_iter()
+        .map(|at| (ids[at], (at % 4) as f32))
+        .collect();
+    assert_eq!(row(&i.lowest), lowest);
+}
+
+#[test]
+fn a_photo_worth_keeping_never_could_go() {
+    let w = world();
+    let ids: Vec<_> = [10.0, 9.0, 6.0, 5.0]
+        .into_iter()
+        .enumerate()
+        .map(|(i, rating)| {
+            let id = add_photo(&w, &format!("{i}.jpg"), i as i64, 100);
+            let kept = json!({ "rating": rating, "summary": "s" });
+            critique_as(&w, CriticPreset::Backup, id, kept);
+            id.0
+        })
+        .collect();
+
+    let i = library_insights(&*w.catalog, CriticPreset::Backup).unwrap();
+
+    assert_eq!(row(&i.highest), [(ids[0], 10.0), (ids[1], 9.0)]);
+    assert!(i.lowest.is_empty());
+}
+
+#[test]
+fn photos_that_no_longer_exist_are_left_out() {
+    let w = world();
+    let ids: Vec<_> = (0..6)
+        .map(|i| {
+            let id = add_photo(&w, &format!("{i}.jpg"), i, 100);
+            let named = json!({ "rating": 2 * i, "summary": "s", "issues": ["focus"] });
+            critique(&w, id, named);
+            id
+        })
+        .collect();
+    critique_as(&w, CriticPreset::Backup, ids[0], json!({ "rating": 1.0 }));
+    // The highest and the lowest rated photo go; their critiques stay.
+    let gone = [ids[0], ids[5]];
+    let mut photos = w.catalog.photos.lock().unwrap();
+    photos.retain(|p| !gone.contains(&p.id));
+    drop(photos);
+
+    let i = insights(&w);
+
+    assert_eq!((i.critiques, i.issues[0].count), (4, 4));
+    assert_eq!(i.styles.len(), 1);
+    let shown: Vec<_> = row(&i.highest).into_iter().chain(row(&i.lowest)).collect();
+    assert_eq!(
+        shown,
+        [
+            (ids[4].0, 8.0),
+            (ids[3].0, 6.0),
+            (ids[1].0, 2.0),
+            (ids[2].0, 4.0)
+        ]
+    );
+    assert!(
+        !i.issues[0]
+            .examples
+            .iter()
+            .any(|id| gone.contains(&PhotoId(*id)))
+    );
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Settings, SettingsUpdate } from "../api";
+import {
+  draftOf,
+  emptyRange,
+  withCondition,
+  withoutCondition,
+} from "../ai/photo-rule";
 import { SettingsForm } from "./settings-form.svelte";
 
 const SAVED: Settings = {
@@ -29,6 +35,12 @@ const SAVED: Settings = {
     preset: "amateur",
     rubric: null,
     background: false,
+    styles: [
+      { style: "professional", run: false, photos: { any: [] } },
+      { style: "amateur", run: true, photos: { any: [] } },
+      { style: "beginner", run: false, photos: { any: [] } },
+      { style: "backup", run: false, photos: { any: [] } },
+    ],
     intensity: "gentle",
     score_weight: 0.25,
     potential_weight: 0.15,
@@ -146,6 +158,42 @@ describe("SettingsForm", () => {
         },
       },
     ],
+    [
+      "critique style, with all of them",
+      (f) => (f.critic.styles[3]!.run = true),
+      {
+        critic: {
+          ...SAVED.critic,
+          styles: SAVED.critic.styles.map((s) =>
+            s.style === "backup" ? { ...s, run: true } : s,
+          ),
+        },
+      },
+    ],
+    [
+      "photo rule",
+      (f) =>
+        (f.critic.styles[0]!.photos = withCondition(
+          f.critic.styles[0]!.photos,
+          null,
+          draftOf({ kind: "camera", name: " iPhone " }),
+        )),
+      {
+        critic: {
+          ...SAVED.critic,
+          styles: SAVED.critic.styles.map((s) =>
+            s.style === "professional"
+              ? {
+                  ...s,
+                  photos: {
+                    any: [{ all: [{ kind: "camera", name: "iPhone" }] }],
+                  },
+                }
+              : s,
+          ),
+        },
+      },
+    ],
   ])("saves only a changed %s", (_name, edit, expected) => {
     const form = loaded();
     edit(form);
@@ -175,5 +223,48 @@ describe("SettingsForm", () => {
     form.tastePercent = null;
     expect(form.tasteChanged).toBe(false);
     expect(form.update()).toEqual({});
+  });
+
+  describe("photo rules", () => {
+    const withUnfinished = (enabled: boolean) => {
+      const form = loaded();
+      form.critic.enabled = enabled;
+      const style = form.critic.styles[2]!;
+      style.photos = withCondition(style.photos, null, emptyRange("iso"));
+      return form;
+    };
+
+    it("is not dirty after a rule is back as it was", () => {
+      const form = loaded();
+      const style = form.critic.styles[1]!;
+      const best = draftOf({ kind: "best" });
+      style.photos = withCondition(style.photos, null, best);
+      expect(form.criticChanged).toBe(true);
+      style.photos = withoutCondition(style.photos, best.id);
+      expect(form.criticChanged).toBe(false);
+      expect(form.dirty).toBe(false);
+    });
+
+    it("waits for an unfinished rule, and names its style", () => {
+      const form = withUnfinished(true);
+      expect(form.unfinishedStyle).toBe("beginner");
+      expect(form.dirty).toBe(true);
+      expect(form.valid).toBe(false);
+      // Loading the settings again drops the edits.
+      form.load(SAVED);
+      expect(form.unfinishedStyle).toBeNull();
+      expect(form.dirty).toBe(false);
+    });
+
+    it("keeps the saved rule when critiques are turned off meanwhile", () => {
+      const form = withUnfinished(false);
+      expect(form.valid).toBe(true);
+      expect(form.dirty).toBe(false);
+      form.critic.background = true;
+      expect(form.update().critic).toEqual({
+        ...SAVED.critic,
+        background: true,
+      });
+    });
   });
 });

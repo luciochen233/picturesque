@@ -19,6 +19,7 @@ pub mod hash;
 pub mod insights;
 pub mod media;
 pub mod metadata;
+pub mod names;
 pub mod people;
 pub mod photo;
 pub mod pixels;

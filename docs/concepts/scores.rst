@@ -28,8 +28,8 @@ them for ranking and sorting. Each comes with a detailed page.
      - How a photo's critique rating compares with your other critiqued
        photos (:ref:`features-ai-critique-score`). Blended into the
        aesthetic score.
-     - A critique of the photo (:ref:`features-ai-critique`), and
-       critiques on
+     - A critique of the photo in the main style
+       (:ref:`features-ai-critique-presets`), and critiques on
    * - Faces
      - Faces found, closed eyes and how sharp each face is
        (:ref:`features-ai-faces`)

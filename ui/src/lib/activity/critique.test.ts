@@ -11,6 +11,7 @@ export const STATUS: BackgroundCritiqueStatus = {
   missing: 6,
   failed: 0,
   total: 10,
+  styles: [{ style: "amateur", critiqued: 3, stale: 1, missing: 6, total: 10 }],
   seconds_per_photo: 20,
   seconds_left: 140,
 };

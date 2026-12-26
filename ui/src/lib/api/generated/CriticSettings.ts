@@ -2,10 +2,14 @@
 import type { CriticEngine } from "./CriticEngine";
 import type { CriticIntensity } from "./CriticIntensity";
 import type { CriticPreset } from "./CriticPreset";
+import type { CriticStyle } from "./CriticStyle";
 
 /**
  * Photo critiques from a local vision-language model (ADR-0016,
  * `docs/features/ai.rst`).
+ *
+ * Stored settings from before there were several styles have no `styles`:
+ * they ran `preset` for every photo (`StoredCritic`).
  */
 export type CriticSettings = { enabled: boolean, 
 /**
@@ -17,18 +21,23 @@ backend: CriticEngine,
  */
 server: string, model: string, 
 /**
- * Who the critique is written for: how strict, how simple.
+ * The main style: its ratings count in the aesthetic score, and it is
+ * the one asked for when none is named.
  */
 preset: CriticPreset, 
 /**
  * What the model judges (the custom rubric); `null` uses the default
- * rubric. Independent of the preset.
+ * rubric. For every style but `backup`, which has criteria of its own.
  */
 rubric: string | null, 
 /**
- * Critique the whole library in the background.
+ * Write critiques in the background, in the styles that `run`.
  */
 background: boolean, 
+/**
+ * Every style once, in the order of `CriticPreset::ALL`.
+ */
+styles: Array<CriticStyle>, 
 /**
  * How hard the background critic may use the computer.
  */

@@ -6,7 +6,9 @@
 //! from the settings, and keeps the reply (a rating, a summary, strengths
 //! and weaknesses) with the photo's analysis results, together with the
 //! model and a hash of the rubric: a critique by another model or rubric is
-//! not shown. Critiques run one at a time.
+//! outdated. A photo has one critique per style (`CriticPreset`); only that
+//! of the main style (`critic.preset`) counts in the scores. Critiques run
+//! one at a time.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,7 +21,7 @@ use crate::ports::catalog::{AnalyzerId, CatalogError, PhotoCatalog};
 use crate::ports::critic::{Critic, CriticBackend, CriticError, CriticRequest, Throttle};
 use crate::ports::inference::ProviderChoice;
 use crate::ports::settings::SettingsStore;
-use crate::settings::{CriticEngine, CriticSettings};
+use crate::settings::{CriticEngine, CriticPreset, CriticSettings};
 use crate::thumbnails::{ImageSize, ThumbnailError, ThumbnailService};
 
 /// Ollama's OpenAI-compatible API on this computer.
@@ -37,17 +39,28 @@ pub use status::{CriticStatus, SuggestedModel, suggested};
 mod view;
 pub use view::CritiqueView;
 
+mod written;
+use written::Written;
+
 pub mod prompt;
 #[cfg(test)]
 use prompt::fingerprint;
 pub use prompt::{Critique, DEFAULT_RUBRIC, Fixable, Issue};
 use prompt::{rubric_key, system_prompt, user_prompt};
 
-/// Where critiques are stored among the analysis results.
-pub const ID: AnalyzerId = AnalyzerId {
-    name: "critique",
-    version: 1,
-};
+/// Where the critiques in one style are stored among the analysis results,
+/// one per photo and style.
+pub const fn stored_as(style: CriticPreset) -> AnalyzerId {
+    AnalyzerId {
+        name: match style {
+            CriticPreset::Professional => "critique:professional",
+            CriticPreset::Amateur => "critique:amateur",
+            CriticPreset::Beginner => "critique:beginner",
+            CriticPreset::Backup => "critique:backup",
+        },
+        version: 1,
+    }
+}
 
 /// Why a critique could not be made.
 #[derive(Debug)]
@@ -122,6 +135,8 @@ pub struct CritiqueService {
     interactive: AtomicUsize,
     /// Whether a background critique is running.
     background_running: AtomicBool,
+    /// Which stored critiques are current.
+    written: Written,
 }
 
 /// Counts a user's critique as waiting while it lives.
@@ -163,6 +178,7 @@ impl CritiqueService {
             busy: Mutex::new(()),
             interactive: AtomicUsize::new(0),
             background_running: AtomicBool::new(false),
+            written: Written::default(),
         }
     }
 
@@ -184,42 +200,45 @@ impl CritiqueService {
         }
     }
 
-    /// The stored critique, if any; `outdated` when another model or rubric
-    /// than the current settings wrote it.
-    pub fn cached(&self, id: PhotoId) -> Result<Option<CritiqueView>, CritiqueError> {
+    /// The stored critiques of a photo, at most one per style: the main style
+    /// first, then in the order of `CriticPreset::ALL`. `outdated` when
+    /// another model or rubric than the current settings wrote it.
+    pub fn stored(&self, id: PhotoId) -> Result<Vec<CritiqueView>, CritiqueError> {
         let settings = self.settings()?;
-        let stored = self
-            .catalog
-            .analysis(id)?
+        let results = self.catalog.analysis(id)?;
+        Ok(CriticPreset::main_first(settings.preset)
             .into_iter()
-            .find(|(name, version, _)| *name == ID.name && *version == ID.version)
-            .map(|(_, _, result)| result);
-        let Some(stored) = stored else {
-            return Ok(None);
-        };
-        let current = Self::model_name(&settings);
-        let outdated = stored["model"] != current
-            || stored["rubric"] != rubric_key(settings.preset, settings.rubric()).as_str();
-        let model = stored["model"].as_str().unwrap_or(current);
-        Ok(
-            serde_json::from_value::<Critique>(stored["critique"].clone())
-                .ok()
-                .map(|c| CritiqueView {
-                    outdated,
-                    ..CritiqueView::new(model, c)
-                }),
-        )
+            .filter_map(|style| CritiqueView::stored(&results, style, &settings))
+            .collect())
     }
 
-    /// Critiques a photo, or returns the stored critique unless `refresh`.
-    /// Takes precedence over the background critic, interrupting it.
-    pub fn critique(&self, id: PhotoId, refresh: bool) -> Result<CritiqueView, CritiqueError> {
+    /// The stored critique in one style, if any.
+    pub fn cached(
+        &self,
+        id: PhotoId,
+        style: CriticPreset,
+    ) -> Result<Option<CritiqueView>, CritiqueError> {
+        let settings = self.settings()?;
+        let results = self.catalog.analysis(id)?;
+        Ok(CritiqueView::stored(&results, style, &settings))
+    }
+
+    /// Critiques a photo in `style` (the main one with `None`), or returns
+    /// the stored critique unless `refresh`. Takes precedence over the
+    /// background critic, interrupting it.
+    pub fn critique(
+        &self,
+        id: PhotoId,
+        style: Option<CriticPreset>,
+        refresh: bool,
+    ) -> Result<CritiqueView, CritiqueError> {
         let settings = self.settings()?;
         if !settings.enabled {
             return Err(CritiqueError::Disabled);
         }
+        let style = style.unwrap_or(settings.preset);
         if !refresh
-            && let Some(view) = self.cached(id)?
+            && let Some(view) = self.cached(id, style)?
             && !view.outdated
         {
             return Ok(view);
@@ -227,7 +246,7 @@ impl CritiqueService {
         let _waiting = Waiting::new(&self.interactive);
         self.interrupt_background();
         let _busy = self.busy.lock().expect("critic lock");
-        self.run(id, &settings, None)
+        self.run(id, style, &settings, None)
     }
 
     /// Ends the background critique that is running, if any (shutdown).
@@ -237,12 +256,13 @@ impl CritiqueService {
         }
     }
 
-    /// Critiques a photo for the background critic, unless the user is
-    /// waiting for a critique; `Ok(None)` when it gave way (or was
-    /// interrupted) and the photo should be tried again later.
+    /// Critiques a photo in one style for the background critic, unless the
+    /// user is waiting for a critique; `Ok(None)` when it gave way (or was
+    /// interrupted) and should be tried again later.
     pub fn critique_in_background(
         &self,
         id: PhotoId,
+        style: CriticPreset,
         throttle: Throttle,
     ) -> Result<Option<CritiqueView>, CritiqueError> {
         let settings = self.settings()?;
@@ -254,7 +274,7 @@ impl CritiqueService {
         let result = if self.interactive.load(Ordering::Acquire) > 0 {
             Ok(None)
         } else {
-            match self.run(id, &settings, Some(throttle)) {
+            match self.run(id, style, &settings, Some(throttle)) {
                 Ok(view) => Ok(Some(view)),
                 Err(CritiqueError::Server(CriticError::Interrupted)) => Ok(None),
                 Err(e) => Err(e),
@@ -267,6 +287,7 @@ impl CritiqueService {
     fn run(
         &self,
         id: PhotoId,
+        style: CriticPreset,
         settings: &CriticSettings,
         background: Option<Throttle>,
     ) -> Result<CritiqueView, CritiqueError> {
@@ -302,27 +323,29 @@ impl CritiqueService {
             .ask(&CriticRequest {
                 backend,
                 background,
-                system: &system_prompt(settings.preset, rubric),
-                prompt: &user_prompt(&photo),
+                system: &system_prompt(style, rubric),
+                prompt: &user_prompt(style, &photo),
                 image: &image,
                 max_edge: MAX_EDGE,
-                schema: &Critique::schema(),
+                schema: &Critique::schema(style),
             })
             .map_err(CritiqueError::Server)?;
-        let mut critique = Critique::parse(&reply)
+        let mut critique = Critique::parse(style, &reply)
             .ok_or_else(|| CritiqueError::BadReply(reply.chars().take(200).collect::<String>()))?;
         critique.check_against(&photo.metadata.exposure);
         let model = Self::model_name(settings);
+        let rubric = rubric_key(style, rubric);
         self.catalog.store_analysis(
             id,
-            ID,
+            stored_as(style),
             &json!({
                 "model": model,
-                "rubric": rubric_key(settings.preset, rubric),
+                "rubric": rubric,
                 "critique": critique,
             }),
         )?;
-        Ok(CritiqueView::new(model, critique))
+        self.written.record(id, style, model, &rubric);
+        Ok(CritiqueView::new(style, model, critique))
     }
 }
 
@@ -335,5 +358,7 @@ fn thumbnail_error(id: PhotoId) -> impl Fn(ThumbnailError) -> CritiqueError {
 
 pub mod background;
 
+#[cfg(test)]
+mod style_tests;
 #[cfg(test)]
 mod tests;

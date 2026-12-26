@@ -111,6 +111,12 @@ fn get_settings_returns_defaults() {
                 "preset": "professional",
                 "rubric": null,
                 "background": false,
+                "styles": [
+                    { "style": "professional", "run": true, "photos": { "any": [] } },
+                    { "style": "amateur", "run": false, "photos": { "any": [] } },
+                    { "style": "beginner", "run": false, "photos": { "any": [] } },
+                    { "style": "backup", "run": false, "photos": { "any": [] } }
+                ],
                 "intensity": "gentle",
                 "score_weight": 0.25,
                 "potential_weight": 0.15

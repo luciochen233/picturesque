@@ -1,86 +1,152 @@
 <script lang="ts">
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { t } from "../i18n";
+  import { styleName, STYLES } from "../ai/styles";
   import CritiqueAdvice from "./CritiqueAdvice.svelte";
-  import { ApiError, type CriticStatus, type CritiqueView } from "../api";
+  import { critiqueStyle } from "./critique-style.svelte";
+  import {
+    ApiError,
+    type CriticPreset,
+    type CriticStatus,
+    type CritiqueView,
+  } from "../api";
 
   interface Props {
     photoId: number;
     /** `null` while unknown; nothing is shown while critiques are off. */
     status: CriticStatus | null;
-    /** The stored critique, if any. */
-    load: (photoId: number) => Promise<CritiqueView | null>;
+    /** The style asked for when none is chosen and none is stored. */
+    main: CriticPreset;
+    /** The stored critiques, at most one per style, the main style first. */
+    load: (photoId: number) => Promise<CritiqueView[]>;
     /** Asks the model (again, with `refresh`). */
-    run: (photoId: number, refresh: boolean) => Promise<CritiqueView>;
+    run: (
+      photoId: number,
+      style: CriticPreset,
+      refresh: boolean,
+    ) => Promise<CritiqueView>;
   }
 
-  let { photoId, status, load, run }: Props = $props();
+  let { photoId, status, main, load, run }: Props = $props();
 
-  let critique = $state<CritiqueView | null>(null);
-  let busy = $state(false);
-  let error = $state<string | null>(null);
+  /** The critiques of this photo, by style. */
+  const critiques = new SvelteMap<CriticPreset, CritiqueView>();
+  /** Why the model gave none, by style. */
+  const errors = new SvelteMap<CriticPreset, string>();
+  let loadError = $state<string | null>(null);
+  /** What the model is asked now (`question`), also for photos left since. */
+  const asked = new SvelteSet<string>();
+  const question = (id: number, style: CriticPreset) => `${id} ${style}`;
+
+  const style = $derived(
+    critiqueStyle.chosen ?? critiques.keys().next().value ?? main,
+  );
+  const critique = $derived(critiques.get(style));
+  const busy = $derived(asked.has(question(photoId, style)));
+  const error = $derived(errors.get(style) ?? loadError);
+  /** Backup-worthy says whether to keep a photo, not how good it is. */
+  const keeps = $derived(style === "backup");
 
   $effect(() => {
     const id = photoId;
-    critique = null;
-    error = null;
-    busy = false;
+    let latest = true;
+    critiques.clear();
+    errors.clear();
+    loadError = null;
     if (!status?.enabled) return;
     load(id)
-      .then((c) => {
-        if (id === photoId) critique = c;
+      .then((stored) => {
+        if (!latest) return;
+        // One written since the photo was opened is newer.
+        for (const c of stored)
+          if (!critiques.has(c.style)) critiques.set(c.style, c);
       })
       .catch((err: unknown) => {
-        if (id === photoId)
-          error = t("critique.loadFailed", {
+        if (latest)
+          loadError = t("critique.loadFailed", {
             error: ApiError.from(err).message,
           });
       });
+    return () => (latest = false);
   });
 
   async function ask(e: Event, refresh: boolean) {
     (e.currentTarget as HTMLElement).blur();
     const id = photoId;
-    busy = true;
-    error = null;
+    const wanted = style;
+    asked.add(question(id, wanted));
+    errors.delete(wanted);
+    loadError = null;
     try {
-      const c = await run(id, refresh);
-      if (id === photoId) critique = c;
+      const c = await run(id, wanted, refresh);
+      if (id === photoId) critiques.set(wanted, c);
     } catch (err) {
       if (id === photoId)
-        error = err instanceof ApiError ? err.message : String(err);
+        errors.set(wanted, err instanceof ApiError ? err.message : String(err));
     } finally {
-      if (id === photoId) busy = false;
+      asked.delete(question(id, wanted));
     }
+  }
+
+  function choose(e: Event & { currentTarget: HTMLSelectElement }) {
+    critiqueStyle.chosen = e.currentTarget.value as CriticPreset;
+    // Gives the keyboard back to the shortcuts.
+    e.currentTarget.blur();
+  }
+
+  function optionText(option: CriticPreset): string {
+    const rating = critiques.get(option)?.rating;
+    return rating === undefined
+      ? styleName(option)
+      : t("critique.styleOption", {
+          style: styleName(option),
+          rating: rating.toFixed(1),
+        });
   }
 </script>
 
+{#snippet points(list: string[], tone: "good" | "bad", testid: string)}
+  <ul class="points {tone}" data-testid={testid}>
+    {#each list as point, i (i)}
+      <li>{point}</li>
+    {/each}
+  </ul>
+{/snippet}
+
 {#if status?.enabled}
   <section class="critique" data-testid="critique">
-    <h3 class="why">{t("critique.title")}</h3>
+    <div class="title">
+      <h3 class="why">{t("critique.title")}</h3>
+      <select
+        value={style}
+        onchange={choose}
+        aria-label={t("critic.style")}
+        data-testid="critique-style"
+      >
+        {#each STYLES as option (option)}
+          <option value={option}>{optionText(option)}</option>
+        {/each}
+      </select>
+    </div>
     {#if critique}
       <p class="summary" data-testid="critique-summary">
-        <strong title={t("critique.ratingTitle")}
-          >{t("critique.rating", {
+        <strong
+          title={t(keeps ? "critique.keepRatingTitle" : "critique.ratingTitle")}
+          >{t(keeps ? "critique.keepRating" : "critique.rating", {
             rating: critique.rating.toFixed(1),
           })}</strong
         >
         {critique.summary}
       </p>
       {#if critique.strengths.length > 0}
-        <ul class="points good" data-testid="critique-strengths">
-          {#each critique.strengths as point, i (i)}
-            <li>{point}</li>
-          {/each}
-        </ul>
+        {#if keeps}<h4>{t("critique.keepFor")}</h4>{/if}
+        {@render points(critique.strengths, "good", "critique-strengths")}
       {/if}
       {#if critique.weaknesses.length > 0}
-        <ul class="points bad" data-testid="critique-weaknesses">
-          {#each critique.weaknesses as point, i (i)}
-            <li>{point}</li>
-          {/each}
-        </ul>
+        {#if keeps}<h4>{t("critique.keepAgainst")}</h4>{/if}
+        {@render points(critique.weaknesses, "bad", "critique-weaknesses")}
       {/if}
-      <CritiqueAdvice {critique} />
+      {#if !keeps}<CritiqueAdvice {critique} />{/if}
       <p class="muted by">
         {t("critique.by", { model: critique.model })}
         {#if critique.outdated}
@@ -99,8 +165,12 @@
         disabled={busy}
         onclick={(e) => void ask(e, false)}
         data-testid="critique-run"
-        title={t("critique.runTitle", { model: status.model })}
-        >{busy ? t("critique.running") : t("critique.run")}</button
+        title={t(keeps ? "critique.keepRunTitle" : "critique.runTitle", {
+          model: status.model,
+        })}
+        >{busy
+          ? t("critique.running")
+          : t(keeps ? "critique.keepRun" : "critique.run")}</button
       >
       {#if busy}
         <p class="muted">{t("critique.slow")}</p>
@@ -115,8 +185,29 @@
 {/if}
 
 <style>
-  .why {
+  .title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
     margin: 1.2rem 0 0.4rem;
+  }
+
+  select {
+    padding: 0.15rem 0.35rem;
+    background: #262624;
+    border-color: #3a3a36;
+    color: inherit;
+    font-size: 0.8rem;
+  }
+
+  h4 {
+    margin: 0.5rem 0 0.2rem;
+    font-size: 0.8rem;
+    color: #9a9a94;
+  }
+
+  .why {
     font-size: 0.8rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;

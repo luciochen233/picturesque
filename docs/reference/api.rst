@@ -97,6 +97,9 @@ Commands
 
    ``camera`` matches every spelling of the camera with the same display
    name (``Canon``/``EOS R5`` and ``Canon``/``Canon EOS R5``).
+   ``camera_name`` and ``lens_name`` match part of the name, as in a
+   critique style's rule (:ref:`reference-settings-critic`), and ``formats``
+   (``["png", "heif"]``) photos with a file of any of these types.
 
    ``min_sharpness``, ``min_exposure`` and ``min_noise`` (0–1) keep photos
    whose technical score is at least that (:doc:`quality-scores`); photos
@@ -116,7 +119,8 @@ Commands
    (``"single"``), or the series with a photo that is neither picked nor
    rejected (``"undecided"``) or without one (``"decided"``).
    ``projects`` (ids) keeps photos that are in every one of these projects,
-   and ``no_project: true`` those in none, suggested ones included.
+   and ``no_project: true`` those in none, suggested ones included. A
+   deleted project has no photos.
 
    ``faces``, ``iso``, ``shutter`` (seconds), ``aperture`` (the f-number)
    and ``focal_length`` (mm) are ranges such as ``{ "min": 400, "max": 1600 }``,
@@ -333,13 +337,19 @@ Commands
    photos per focal length in whole millimetres, most used first.
 
 ``library_insights``
-   No arguments, read-only. What the stored critiques say together, with
-   recent ones weighted more (:doc:`/features/insights`). It calls no
+   Optional ``{ "style": "backup" }``; without it, the main style
+   (``critic.preset``). Read-only. What the stored critiques in that style
+   say together, with recent ones weighted more (:doc:`/features/insights`). It calls no
    model and works whether critiques are on or off:
 
    .. code-block:: json
 
-      { "critiques": 240, "with_issues": 180, "min_critiques": 10,
+      { "style": "amateur",
+        "styles": [{ "style": "amateur", "critiques": 240 },
+                   { "style": "backup", "critiques": 96 }],
+        "highest": [{ "photo_id": 87, "rating": 8.5, "summary": "…" }],
+        "lowest": [{ "photo_id": 412, "rating": 2.0, "summary": "…" }],
+        "critiques": 240, "with_issues": 180, "min_critiques": 10,
         "half_life_days": 365.0, "as_of": "2026-09-30",
         "mean_rating": 6.1, "weighted_rating": 6.5,
         "issues": [{ "issue": "noise", "count": 60, "share": 0.33, "weighted_share": 0.29,
@@ -352,6 +362,9 @@ Commands
         "habits": [{ "issue": "noise", "setting": "iso", "label": "ISO above 3200",
                      "critiques": 25, "share": 0.6, "baseline": 0.29, "lift": 2.1 }] }
 
+   ``styles`` lists every style with stored critiques. ``highest`` and
+   ``lowest`` are up to 6 rated photos above and below the average, best and
+   worst first; empty with fewer than 4 rated photos.
    ``advice`` is the "What to work on" list (at most 5, most frequent
    first; fields ``issue``, ``title``, ``text``, ``evidence``, ``examples``),
    from fixed rules without a model. ``as_of`` is the newest capture date among critiqued photos (null
@@ -407,19 +420,24 @@ Commands
    ``problem`` says what to do when the server is not running or lacks the
    model.
 
-``get_critique``
-   ``{ "photo_id": 7 }``. The stored critique, or ``null``. One written by
-   another model or rubric is returned too, with ``outdated`` true.
-   Never contacts the server.
+``get_critiques``
+   ``{ "photo_id": 7 }``. The photo's stored critiques, at most one per
+   style, the main style first (as ``critique_photo`` returns them). One
+   written by another model or rubric is returned too, with ``outdated``
+   true. ``not_found`` for an unknown photo. Never contacts the server.
 
 ``critique_photo``
-   ``{ "photo_id": 7, "refresh": false }``. Asks the model for a critique,
-   or returns the stored one unless ``refresh`` or it is ``outdated``. Can
-   take minutes on a CPU. Returns ``{ "model": "qwen3-vl:4b", "rating": 7.5, "score": 0.72,
+   ``{ "photo_id": 7, "style": "backup", "refresh": false }``; without
+   ``style``, the main style (``critic.preset``). Asks the model for a
+   critique in that style, or returns the stored one unless ``refresh`` or
+   it is ``outdated``. The style need not run in the background, nor its
+   rule take the photo. Can
+   take minutes on a CPU. Returns ``{ "style": "amateur", "model": "qwen3-vl:4b", "rating": 7.5, "score": 0.72,
    "summary": "…", "strengths": ["…"], "weaknesses": ["…"],
    "issues": ["exposure"], "potential": 8.0, "fixable": "easy",
    "fix_steps": ["…"], "improvements": ["…"], "camera_tips": ["…"],
-   "outdated": false }`` (``rating`` 1–10, ``score`` the same as 0–1;
+   "outdated": false }`` (``rating`` 1–10, or 0–10 for ``backup``;
+   ``score`` the same as 0–1;
    ``outdated`` true when another model or rubric than the current
    settings wrote it). ``issues`` are the kinds of the weaknesses
    (``exposure``, ``focus``, ``composition``, ``noise``, ``colour``,
@@ -428,9 +446,16 @@ Commands
    file; ``fixable`` is ``not_needed``, ``easy``, ``needs_skill`` or
    ``not_fixable``, advisory only. The fields from ``issues`` on are
    empty, or ``null`` for ``potential`` and ``fixable``, in critiques
-   written before prompt version 4. ``invalid_arguments``
+   written before prompt version 4 and in the ``backup`` style.
+   ``invalid_arguments``
    while critiques are off; ``internal`` with the reason when the server
    fails or the reply is not a critique.
+
+``count_rule_photos``
+   ``{ "photos": { "any": [] } }``, a rule as in
+   :ref:`reference-settings-critic`. Returns ``{ "photos": 12, "total": 15 }``:
+   the photos it takes and all there are, rejects left out of both.
+   ``invalid_arguments`` says what is wrong with a rule.
 
 ``background_critique_status``
    No arguments. The background critic (:ref:`features-ai-critique-background`):
@@ -439,17 +464,20 @@ Commands
 
       { "enabled": true, "running": true, "paused": null,
         "critiqued": 1200, "stale": 40, "missing": 8160, "failed": 0,
-        "total": 9400, "seconds_per_photo": 11.2, "seconds_left": 88000 }
+        "total": 9400, "seconds_per_photo": 11.2, "seconds_left": 88000,
+        "styles": [{ "style": "amateur", "critiqued": 1200, "stale": 40,
+                     "missing": 8160, "total": 9400 }] }
 
    ``enabled`` means the background critic is on (and critiques are on).
    ``running`` means it is writing a critique now. ``paused`` is the reason
    it waits, for example for the import, analysis, battery power, or a model
-   that is not downloaded, or ``null``. ``critiqued`` counts photos, rejects
-   excluded, with a critique by the current model, rubric and prompt.
-   ``stale`` counts photos critiqued by another model, rubric or prompt,
-   to be redone. ``missing`` counts photos without a critique. ``total``
-   counts every photo except rejects; ``failed`` counts the photos skipped
-   because their critique failed, reset when the critic settings change or the app restarts
+   that is not downloaded, or ``null``. The other numbers count critiques,
+   one for each style that runs and each photo its rule takes, rejects
+   excluded: ``critiqued`` those by the current model, rubric and prompt,
+   ``stale`` those by another one, to be redone, ``missing`` those not
+   written yet, ``total`` all of them; ``styles`` has the same per style.
+   ``failed`` counts the critiques skipped
+   because they failed, reset when the critic settings change or the app restarts
    (:ref:`features-ai-critique-background`).
    ``seconds_per_photo`` and ``seconds_left`` are ``null`` until a critique
    was written in this session. The same object is sent as the

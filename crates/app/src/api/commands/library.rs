@@ -1,6 +1,7 @@
 //! Browsing and deciding: photos, decisions, series, search.
 
 use super::super::*;
+use crate::insights::{InsightsArgs, library_insights};
 
 /// The commands this module handles.
 pub(in crate::api) const COMMANDS: &[&str] = &[
@@ -159,8 +160,16 @@ impl Api {
                 respond(self.catalog.calendar_days(&query).map_err(catalog_error)?)
             }
             "library_insights" => {
-                no_args(command, &args)?;
-                respond(crate::insights::library_insights(&*self.catalog).map_err(catalog_error)?)
+                let InsightsArgs { style } = if args.is_null() {
+                    InsightsArgs::default()
+                } else {
+                    parse_args(command, args)?
+                };
+                let style = match style {
+                    Some(style) => style,
+                    None => self.settings.get().map_err(settings_error)?.critic.preset,
+                };
+                respond(library_insights(&*self.catalog, style).map_err(catalog_error)?)
             }
             "library_stats" => {
                 no_args(command, &args)?;

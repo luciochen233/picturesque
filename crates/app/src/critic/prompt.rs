@@ -211,7 +211,7 @@ const MAX_ADVICE: usize = 4;
 impl Critique {
     /// The first JSON object in a model's reply, tidied; `None` when there
     /// is none or it lacks a rating or summary.
-    pub fn parse(reply: &str) -> Option<Self> {
+    pub fn parse(style: CriticPreset, reply: &str) -> Option<Self> {
         // Reasoning models think aloud first.
         let reply = reply.rsplit("</think>").next().unwrap_or(reply);
         let start = reply.find('{')?;
@@ -220,7 +220,7 @@ impl Critique {
         if !c.rating.is_finite() {
             return None;
         }
-        c.rating = c.rating.clamp(1.0, 10.0);
+        c.rating = c.rating.clamp(style.lowest(), 10.0);
         c.summary = c.summary.trim().to_owned();
         let tidy = |points: Vec<String>, max: usize| -> Vec<String> {
             points
@@ -239,7 +239,7 @@ impl Critique {
         c.potential = c
             .potential
             .filter(|p| p.is_finite())
-            .map(|p| p.clamp(1.0, 10.0).max(c.rating));
+            .map(|p| p.clamp(style.lowest(), 10.0).max(c.rating));
         (!c.summary.is_empty()).then_some(c)
     }
 
@@ -247,7 +247,7 @@ impl Critique {
     /// (llama.cpp's grammar follows it; `serde_json` keeps the order): the
     /// flaws first, the rating after them so it follows from what was
     /// said, the advice last.
-    pub(super) fn schema() -> Value {
+    pub(super) fn schema(style: CriticPreset) -> Value {
         let points =
             |max: u32| json!({ "type": "array", "items": { "type": "string" }, "maxItems": max });
         json!({
@@ -263,7 +263,7 @@ impl Critique {
                 // A minimum length: without it the model sometimes answers with an
                 // empty object.
                 "summary": { "type": "string", "minLength": 20 },
-                "rating": { "type": "number", "minimum": 1, "maximum": 10 },
+                "rating": { "type": "number", "minimum": style.lowest(), "maximum": 10 },
                 "potential": { "type": "number", "minimum": 1, "maximum": 10 },
                 "fixable": { "type": "string", "enum": FIXABLE },
                 "scene": { "type": "string", "enum": SCENES },
@@ -280,8 +280,11 @@ impl Critique {
 /// What the model is told about this photo: the camera and lens, how it
 /// was shot and whether the original is a RAW file. Empty parts are left
 /// out.
-pub(super) fn user_prompt(photo: &Photo) -> String {
-    let mut prompt = String::from("Critique this photo.");
+pub(super) fn user_prompt(style: CriticPreset, photo: &Photo) -> String {
+    let mut prompt = String::from(match style {
+        CriticPreset::Backup => "How much is this photo worth keeping?",
+        _ => "Critique this photo.",
+    });
     if let Some(gear) = gear(&photo.metadata) {
         prompt.push_str(&format!(" Gear: {gear}."));
     }

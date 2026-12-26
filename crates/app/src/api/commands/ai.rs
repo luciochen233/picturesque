@@ -1,6 +1,8 @@
 //! Models, background analysis, taste and the critic.
 
 use super::super::*;
+use crate::ports::catalog::CatalogError;
+use crate::rules::RuleMatcher;
 
 /// The commands this module handles.
 pub(in crate::api) const COMMANDS: &[&str] = &[
@@ -11,8 +13,9 @@ pub(in crate::api) const COMMANDS: &[&str] = &[
     "taste_status",
     "background_critique_status",
     "critic_status",
-    "get_critique",
+    "get_critiques",
     "critique_photo",
+    "count_rule_photos",
     "analysis_status",
     "prioritize_analysis",
     "reanalyze_photos",
@@ -49,23 +52,37 @@ impl Api {
                 no_args(command, &args)?;
                 respond(self.critic.status().map_err(catalog_error)?)
             }
-            "get_critique" => {
+            "get_critiques" => {
                 let PhotoArgs { photo_id } = parse_args(command, args)?;
+                self.require_photo(photo_id)?;
                 respond(
                     self.critic
-                        .cached(PhotoId(photo_id))
+                        .stored(PhotoId(photo_id))
                         .map_err(critique_error)?,
                 )
             }
             "critique_photo" => {
-                let CritiqueArgs { photo_id, refresh } = parse_args(command, args)?;
+                let CritiqueArgs {
+                    photo_id,
+                    style,
+                    refresh,
+                } = parse_args(command, args)?;
                 let view = self
                     .critic
-                    .critique(PhotoId(photo_id), refresh)
+                    .critique(PhotoId(photo_id), style, refresh)
                     .map_err(critique_error)?;
-                // The critique counts in the scores (`photo_score`).
-                self.series.notify();
+                // The main style counts in the scores (`photo_score`).
+                if view.style == self.settings.get().map_err(settings_error)?.critic.preset {
+                    self.series.notify();
+                }
                 respond(view)
+            }
+            "count_rule_photos" => {
+                let RuleCountArgs { photos } = parse_args(command, args)?;
+                photos
+                    .validate()
+                    .map_err(|m| ApiError::new(ApiErrorCode::InvalidArguments, m))?;
+                respond(self.count_rule_photos(&photos).map_err(catalog_error)?)
             }
             "analysis_status" => {
                 no_args(command, &args)?;
@@ -97,5 +114,19 @@ impl Api {
             }
             _ => Err(unknown_command(command)),
         }
+    }
+
+    /// How many photos the background critic would critique by this rule.
+    fn count_rule_photos(&self, rule: &PhotoRule) -> Result<RuleCount, CatalogError> {
+        let rejected = self.catalog.rejected_photos()?;
+        let total = (self.catalog.photo_count()? as usize).saturating_sub(rejected.len());
+        let matching = RuleMatcher::new(&*self.catalog).photos(rule)?;
+        let photos = matching.map_or(total, |mut photos| {
+            for id in &rejected {
+                photos.remove(id);
+            }
+            photos.len()
+        });
+        Ok(RuleCount { photos, total })
     }
 }

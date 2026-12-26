@@ -108,6 +108,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0029_days_and_projects",
         include_str!("migrations/0029_days_and_projects.sql"),
     ),
+    (
+        "0030_critique_styles",
+        include_str!("migrations/0030_critique_styles.sql"),
+    ),
 ];
 
 /// Schema version after all migrations have run.
@@ -261,5 +265,111 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// Critiques become those of the style in the settings; nothing is lost
+    /// and nothing else changes.
+    #[test]
+    fn critiques_are_kept_under_their_style() {
+        // (stored settings, style)
+        let cases = [
+            (None, "professional"),
+            (Some("{}"), "professional"),
+            (Some(r#"{"critic":{"enabled":true}}"#), "professional"),
+            (Some(r#"{"critic":null}"#), "professional"),
+            (Some(r#"{"critic":{"preset":null}}"#), "professional"),
+            (Some(r#"{"critic":{"preset":"juror"}}"#), "professional"),
+            // It never was a style of the one critique.
+            (Some(r#"{"critic":{"preset":"backup"}}"#), "professional"),
+            (
+                Some(r#"{"critic":{"preset":"professional"}}"#),
+                "professional",
+            ),
+            (Some(r#"{"critic":{"preset":"amateur"}}"#), "amateur"),
+            (Some(r#"{"critic":{"preset":"beginner"}}"#), "beginner"),
+        ];
+        for (settings, style) in cases {
+            let mut conn = Connection::open_in_memory().unwrap();
+            for (index, (_, sql)) in MIGRATIONS.iter().enumerate().take(29) {
+                conn.execute_batch(sql).unwrap();
+                conn.pragma_update(None, "user_version", index as i64 + 1)
+                    .unwrap();
+            }
+            conn.execute_batch(
+                r#"INSERT INTO photo (id) VALUES (1), (2), (3);
+                   INSERT INTO setting (key, value) VALUES ('other', '{"critic":{"preset":"beginner"}}');
+                   INSERT INTO analysis (photo_id, analyzer, version, result, analyzed_at, stale) VALUES
+                       (1, 'critique', 1, '{"model":"m","critique":{"rating":7}}', '2026-01-01', 0),
+                       (2, 'critique', 1, '{"model":"n","critique":{"rating":4}}', '2026-01-02', 1),
+                       (1, 'technical', 2, '{"overall":1}', '2026-01-03', 0),
+                       (3, 'clip', 1, '{}', '2026-01-04', 1);"#,
+            )
+            .unwrap();
+            if let Some(settings) = settings {
+                conn.execute(
+                    "INSERT INTO setting (key, value) VALUES ('settings', ?1)",
+                    [settings],
+                )
+                .unwrap();
+            }
+
+            migrate(&mut conn).unwrap();
+
+            type Row = (i64, String, i64, String, String, i64);
+            let rows: Vec<Row> = conn
+                .prepare(
+                    "SELECT photo_id, analyzer, version, result, analyzed_at, stale
+                     FROM analysis ORDER BY analyzed_at",
+                )
+                .unwrap()
+                .query_map([], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let row = |id, analyzer: &str, version, result: &str, at: &str, stale| -> Row {
+                (
+                    id,
+                    analyzer.into(),
+                    version,
+                    result.into(),
+                    at.into(),
+                    stale,
+                )
+            };
+            let critique = format!("critique:{style}");
+            assert_eq!(
+                rows,
+                [
+                    row(
+                        1,
+                        &critique,
+                        1,
+                        r#"{"model":"m","critique":{"rating":7}}"#,
+                        "2026-01-01",
+                        0
+                    ),
+                    row(
+                        2,
+                        &critique,
+                        1,
+                        r#"{"model":"n","critique":{"rating":4}}"#,
+                        "2026-01-02",
+                        1
+                    ),
+                    row(1, "technical", 2, r#"{"overall":1}"#, "2026-01-03", 0),
+                    row(3, "clip", 1, "{}", "2026-01-04", 1),
+                ],
+                "{settings:?}"
+            );
+        }
     }
 }

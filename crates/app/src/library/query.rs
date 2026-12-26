@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{CameraKey, SuggestedReject};
+use crate::settings::FileFormat;
 
 /// Order of query results. Undated photos always come last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -68,6 +69,17 @@ pub struct PhotoQuery {
     pub camera: Option<CameraKey>,
     #[ts(optional)]
     pub lens: Option<String>,
+    /// Photos whose camera's displayed name contains this text, whatever
+    /// its case, spaces, `-` and `_`; its numbers must be whole (`z5` is
+    /// not a Z 50; `core::names`).
+    #[ts(optional)]
+    pub camera_name: Option<String>,
+    /// The same for the lens.
+    #[ts(optional)]
+    pub lens_name: Option<String>,
+    /// Photos with a file of any of these formats.
+    #[ts(optional)]
+    pub formats: Option<Vec<FileFormat>>,
     /// Photos with any of these flags.
     #[ts(optional, type = "Array<\"unflagged\" | \"pick\" | \"reject\">")]
     pub flags: Option<Vec<picturesque_core::decision::Flag>>,

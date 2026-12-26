@@ -1,14 +1,17 @@
-//! The background critic (`docs/features/ai.rst`): critiques every photo of
+//! The background critic (`docs/features/ai.rst`): critiques the photos of
 //! the library, slowly, one at a time, so critiques count in the aesthetic
 //! score everywhere.
 //!
-//! Off by default (`critic.background`). It works through photos without a
-//! current critique: photos on screen first, then the best of each series
-//! and picks, photos in no series, and the rest of each series, newest
-//! first within each; rejects are skipped. Photos critiqued by another
-//! model or rubric keep their critique until it is redone, after every
-//! photo without one. Everything it needs is in the catalog, so it resumes
-//! where it was after a restart.
+//! Off by default (`critic.background`). Each style that runs
+//! (`critic.styles`) covers the photos its rule matches, rejects never. The
+//! critic works through the pairs of photo and style without a current
+//! critique: photos on screen first, in all their styles, then the best of
+//! each series and picks, photos in no series, and the rest of each series;
+//! within each style by style, the main one first, and newest first.
+//! Critiques by another model or rubric stay until they are redone, after
+//! every missing one. A critique whose photo the rule no longer matches
+//! stays too, but is neither redone nor counted. Everything it needs is in
+//! the catalog, so it resumes where it was after a restart.
 //!
 //! How hard it works is a setting (`critic.intensity`): *gentle* runs the
 //! model at low priority on half the processor and waits while photos are
@@ -32,13 +35,13 @@ use crate::ports::events::EventSink;
 use crate::ports::power::PowerSource;
 use crate::ports::settings::SettingsStore;
 use crate::series::SeriesService;
-use crate::settings::{CriticIntensity, CriticSettings};
+use crate::settings::{CriticIntensity, CriticPreset, CriticSettings};
 
 mod plan;
 mod status;
-use plan::Plan;
 pub use plan::throttle;
-pub use status::{Activity, BackgroundCritiqueStatus};
+use plan::{Pair, Plan};
+pub use status::{Activity, BackgroundCritiqueStatus, StyleProgress};
 
 /// How long the app must go unused before *when idle* starts.
 pub const IDLE_AFTER: Duration = Duration::from_secs(3 * 60);
@@ -60,13 +63,13 @@ pub enum Step {
     Off,
     /// Cannot work now, and why.
     Paused(String),
-    /// Every photo has a current critique.
+    /// Every photo has a current critique in the styles that run for it.
     Finished,
-    Critiqued(PhotoId),
+    Critiqued(PhotoId, CriticPreset),
     /// Gave way to a critique the user asked for; tried again later.
-    Yielded(PhotoId),
-    /// The critique failed; the photo is skipped until settings change.
-    Failed(PhotoId, String),
+    Yielded(PhotoId, CriticPreset),
+    /// The critique failed; it is skipped until settings change.
+    Failed(PhotoId, CriticPreset, String),
 }
 
 /// What the background critic needs from the rest of the app.
@@ -90,10 +93,10 @@ impl std::fmt::Debug for BackgroundDeps {
 
 #[derive(Default)]
 struct State {
-    /// Photos the UI shows, most recent first.
-    priority: VecDeque<PhotoId>,
-    /// Photos whose critique failed, with the settings they failed with.
-    failed: HashSet<PhotoId>,
+    /// Photos the UI showed, a list per report, the latest first.
+    on_screen: Vec<Vec<PhotoId>>,
+    /// Critiques that failed, with the settings they failed with.
+    failed: HashSet<Pair>,
     failed_with: Option<CriticSettings>,
     /// Critiques that failed one after the other.
     failures: u32,
@@ -101,6 +104,8 @@ struct State {
     recent: VecDeque<f32>,
     running: bool,
     paused: Option<String>,
+    /// The counts last sent to the UI.
+    reported: Vec<StyleProgress>,
     wake: bool,
     stopped: bool,
 }
@@ -131,14 +136,20 @@ impl BackgroundCritic {
         }
     }
 
-    /// Critiques these photos (on screen) first.
+    /// Critiques these photos (on screen) first, in every style that runs
+    /// for them; those of earlier calls come next.
     pub fn prioritize(&self, ids: &[PhotoId]) {
         let mut state = self.state.lock().expect("background lock");
-        for id in ids.iter().rev() {
-            state.priority.retain(|p| p != id);
-            state.priority.push_front(*id);
+        for earlier in &mut state.on_screen {
+            earlier.retain(|id| !ids.contains(id));
         }
-        state.priority.truncate(PRIORITY_LIMIT);
+        state.on_screen.insert(0, ids.to_vec());
+        let mut room = PRIORITY_LIMIT;
+        state.on_screen.retain_mut(|photos| {
+            photos.truncate(room);
+            room -= photos.len();
+            !photos.is_empty()
+        });
         drop(state);
         self.wake();
     }
@@ -185,14 +196,19 @@ impl BackgroundCritic {
     }
 
     fn plan(&self, settings: &CriticSettings) -> Result<Plan, CatalogError> {
-        Plan::load(&*self.deps.catalog, &self.deps.series, settings)
+        Plan::load(
+            &*self.deps.catalog,
+            &self.deps.critiques,
+            &self.deps.series,
+            settings,
+        )
     }
 
     /// Does one thing: critiques the next photo, or says why it does not.
     pub fn step(&self) -> Result<Step, CatalogError> {
         let settings = self.critic_settings()?;
         {
-            // Any change of settings gives failed photos another try.
+            // Any change of settings gives what failed another try.
             let mut state = self.state.lock().expect("background lock");
             if state.failed_with.as_ref() != Some(&settings) {
                 state.failed.clear();
@@ -209,28 +225,23 @@ impl BackgroundCritic {
             return Ok(Step::Paused(reason));
         }
         let cleared = self.clear_paused();
-        let plan = self.plan(&settings)?;
-        let (next, from_priority) = {
-            let mut state = self.state.lock().expect("background lock");
-            let wanted: HashSet<PhotoId> = plan.queue.iter().copied().collect();
-            let failed = state.failed.clone();
-            state
-                .priority
-                .retain(|id| wanted.contains(id) && !failed.contains(id));
-            match state.priority.pop_front() {
-                Some(id) => (Some(id), true),
-                None => (
-                    plan.queue.iter().copied().find(|id| !failed.contains(id)),
-                    false,
-                ),
-            }
+        let mut plan = self.plan(&settings)?;
+        let (next, reported) = {
+            let mut guard = self.state.lock().expect("background lock");
+            let state = &mut *guard;
+            (
+                plan.next(&mut state.on_screen, &state.failed),
+                state.reported == plan.styles,
+            )
         };
-        let Some(id) = next else {
-            if cleared {
-                self.report();
+        let Some(pair) = next else {
+            // A decision or a series changed what the rules match.
+            if cleared || !reported {
+                self.report_plan(&settings, &plan);
             }
             return Ok(Step::Finished);
         };
+        let Pair { photo, style } = pair;
         {
             let mut state = self.state.lock().expect("background lock");
             // `stop` came while it planned.
@@ -239,12 +250,12 @@ impl BackgroundCritic {
             }
             state.running = true;
         }
-        self.report();
+        self.report_plan(&settings, &plan);
         let start = Instant::now();
-        let result = self
-            .deps
-            .critiques
-            .critique_in_background(id, throttle(settings.intensity));
+        let result =
+            self.deps
+                .critiques
+                .critique_in_background(photo, style, throttle(settings.intensity));
         let step = {
             let mut state = self.state.lock().expect("background lock");
             state.running = false;
@@ -255,15 +266,9 @@ impl BackgroundCritic {
                     if state.recent.len() > RECENT {
                         state.recent.pop_front();
                     }
-                    Step::Critiqued(id)
+                    Step::Critiqued(photo, style)
                 }
-                Ok(None) => {
-                    // Keep a photo on screen first in line.
-                    if from_priority {
-                        state.priority.push_front(id);
-                    }
-                    Step::Yielded(id)
-                }
+                Ok(None) => Step::Yielded(photo, style),
                 Err(CritiqueError::Catalog(e)) => return Err(e),
                 // The server went away: wait, the photo is fine.
                 Err(e @ CritiqueError::Server(CriticError::Unreachable(_))) => {
@@ -272,7 +277,7 @@ impl BackgroundCritic {
                     Step::Paused(reason)
                 }
                 Err(e) => {
-                    state.failed.insert(id);
+                    state.failed.insert(pair);
                     state.failures += 1;
                     if state.failures >= MAX_FAILURES {
                         state.failures = 0;
@@ -280,16 +285,24 @@ impl BackgroundCritic {
                         state.paused = Some(reason.clone());
                         Step::Paused(reason)
                     } else {
-                        Step::Failed(id, e.to_string())
+                        Step::Failed(photo, style, e.to_string())
                     }
                 }
             }
         };
-        if matches!(step, Step::Critiqued(_)) {
-            // The critique counts in the scores.
-            self.deps.series.notify();
+        if matches!(step, Step::Critiqued(..)) {
+            plan.done(pair);
+            // Only the main style counts in the scores.
+            if style == settings.preset {
+                self.deps.series.notify();
+            }
         }
-        self.report();
+        if self.critic_settings().is_ok_and(|now| now == settings) {
+            self.report_plan(&settings, &plan);
+        } else {
+            // Changed (or turned off) meanwhile.
+            self.report();
+        }
         Ok(step)
     }
 
@@ -306,10 +319,10 @@ impl BackgroundCritic {
         loop {
             let step = self.step();
             let wait = match step {
-                Ok(Step::Critiqued(_)) => Duration::ZERO,
+                Ok(Step::Critiqued(..)) => Duration::ZERO,
                 Ok(Step::Failed(..)) => AFTER_FAILURE,
                 // Let the user's critique take the critic first.
-                Ok(Step::Yielded(_)) => YIELD_FOR,
+                Ok(Step::Yielded(..)) => YIELD_FOR,
                 Ok(Step::Off | Step::Paused(_) | Step::Finished) | Err(_) => RECHECK,
             };
             let mut state = self.state.lock().expect("background lock");
@@ -332,4 +345,6 @@ impl BackgroundCritic {
 }
 
 #[cfg(test)]
-mod tests;
+mod style_tests;
+#[cfg(test)]
+pub(super) mod tests;

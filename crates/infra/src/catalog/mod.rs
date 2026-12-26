@@ -5,6 +5,7 @@ mod days;
 mod filters;
 mod groups;
 mod migrations;
+mod names;
 mod order;
 mod people;
 mod photos;

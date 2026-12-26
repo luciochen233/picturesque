@@ -21,9 +21,13 @@ describe("critiqueRing", () => {
         critiqued: 10,
       }),
     ).toBeNull();
+    // On, but no style runs: nothing to wait for.
+    expect(
+      critiqueRing({ ...STATUS, styles: [], total: 0, paused: "on battery" }),
+    ).toBeNull();
   });
 
-  it("counts current critiques out of all photos while running", () => {
+  it("counts current critiques out of all to write while running", () => {
     const ring = critiqueRing(STATUS);
     expect(ring?.label).toBe("Critique 3 / 10");
     expect(ring?.tone).toBe("busy");
@@ -48,7 +52,7 @@ describe("critiqueRing", () => {
   it("shows failures and timing in the details", () => {
     const ring = critiqueRing({ ...STATUS, failed: 2 });
     expect(ring?.failed).toBe(2);
-    expect(ring?.details.join("\n")).toContain("20 s per photo");
+    expect(ring?.details.join("\n")).toContain("20 s per critique");
     expect(ring?.details.join("\n")).toContain("about 2 min left");
     expect(ring?.details.join("\n")).toContain("1 to redo");
   });
@@ -56,7 +60,29 @@ describe("critiqueRing", () => {
   it("reports a finished run", () => {
     expect(
       critiqueDetails({ ...STATUS, missing: 0, stale: 0, critiqued: 10 })[0],
-    ).toBe("Critique: all 10 photos critiqued");
+    ).toBe("Critique: all 10 critiques written");
+  });
+
+  it("shows each style when more than one runs", () => {
+    const [amateur] = STATUS.styles;
+    const styles = [
+      amateur!,
+      {
+        style: "backup",
+        critiqued: 0,
+        stale: 0,
+        missing: 4,
+        total: 4,
+      } as const,
+    ];
+    expect(
+      critiqueDetails({ ...STATUS, total: 14, styles }).slice(0, 3),
+    ).toEqual([
+      "Critiquing: 3 / 14 done",
+      "Amateur: 3 / 10",
+      "Backup-worthy: 0 / 4",
+    ]);
+    expect(critiqueDetails(STATUS).join("\n")).not.toContain("Amateur");
   });
 
   it("splits the lines the Activity tab shows", () => {
@@ -64,7 +90,7 @@ describe("critiqueRing", () => {
     expect(critiqueHeadline(s)).toBe("Critiquing: 3 / 10 done");
     expect(critiqueExtraLines(s)).toEqual([
       "1 to redo (earlier model or prompt)",
-      "20 s per photo",
+      "20 s per critique",
       "about 2 min left",
     ]);
     expect(critiqueFailedLine(s)).toContain("2 failed");

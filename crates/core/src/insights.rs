@@ -12,6 +12,9 @@ use chrono::{Datelike, NaiveDateTime};
 use crate::metadata::Exposure;
 use crate::photo::PhotoId;
 
+mod rated;
+pub use rated::{MIN_RATED, extremes};
+
 /// A critique's weight halves every this many days of age.
 pub const HALF_LIFE_DAYS: f64 = 365.0;
 /// Fewest critiques for steady insights; the view says so below.
@@ -33,7 +36,7 @@ pub const UNDATED_WEIGHT: f64 = 0.5;
 #[derive(Debug, Clone)]
 pub struct Sample<K> {
     pub id: PhotoId,
-    /// 1–10.
+    /// Up to 10; the lowest is 0 or 1, by the style of the critique.
     pub rating: f32,
     /// The kinds of its weaknesses; `None` for critiques from before issues
     /// were asked for, which stay out of the issue statistics.

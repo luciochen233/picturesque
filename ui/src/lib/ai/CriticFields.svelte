@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t, type MessageKey } from "../i18n";
+  import { T, t } from "../i18n";
   import type {
     BackgroundCritiqueStatus,
     CriticEngine,
@@ -8,16 +8,22 @@
     CriticStatus,
   } from "../api";
   import BackgroundCritiqueFields from "./BackgroundCritiqueFields.svelte";
+  import CritiqueScoreFields from "./CritiqueScoreFields.svelte";
+  import StyleList from "./StyleList.svelte";
+  import type { StyleDraft } from "./styles";
 
   interface Props {
     enabled: boolean;
     backend: CriticEngine;
     server: string;
     model: string;
+    /** The main style. */
     preset: CriticPreset;
     /** `""` uses the default rubric. */
     rubric: string;
     background: boolean;
+    /** What the background critic does with each style. */
+    styles: StyleDraft[];
     intensity: CriticIntensity;
     /** Share of critiques in the aesthetic score, in percent. */
     scorePercent: number | null;
@@ -41,6 +47,7 @@
     preset = $bindable(),
     rubric = $bindable(),
     background = $bindable(),
+    styles = $bindable(),
     intensity = $bindable(),
     scorePercent = $bindable(),
     potentialPercent = $bindable(),
@@ -73,28 +80,6 @@
       /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
     );
   }
-
-  const presets: {
-    value: CriticPreset;
-    label: MessageKey & `critic.preset.${string}`;
-    note: MessageKey & `critic.preset.${string}`;
-  }[] = [
-    {
-      value: "professional",
-      label: "critic.preset.professional",
-      note: "critic.preset.professionalNote",
-    },
-    {
-      value: "amateur",
-      label: "critic.preset.amateur",
-      note: "critic.preset.amateurNote",
-    },
-    {
-      value: "beginner",
-      label: "critic.preset.beginner",
-      note: "critic.preset.beginnerNote",
-    },
-  ];
 
   function gigabytes(size: number): string {
     return t("critic.gigabytes", { size: (size / 1e9).toFixed(1) });
@@ -193,38 +178,6 @@
     {/if}
   {/if}
   {#if enabled}
-    <div class="backends" role="radiogroup" aria-label={t("critic.style")}>
-      <span class="sub">{t("critic.style")}</span>
-      {#each presets as p (p.value)}
-        <label class="inline">
-          <input
-            type="radio"
-            bind:group={preset}
-            value={p.value}
-            data-testid="critic-preset-{p.value}"
-          />
-          <span><strong>{t(p.label)}</strong>: {t(p.note)}</span>
-        </label>
-      {/each}
-    </div>
-    <p class="hint muted" data-testid="critic-preset-hint">
-      {t("critic.styleHint")}
-    </p>
-    <label class="field">
-      <span>{t("critic.rubric")}</span>
-      <textarea
-        rows="6"
-        bind:value={rubric}
-        placeholder={status?.default_rubric ?? ""}
-        data-testid="critic-rubric"></textarea>
-    </label>
-    {#if rubric !== ""}
-      <button
-        class="link"
-        onclick={() => (rubric = "")}
-        data-testid="critic-rubric-default">{t("critic.defaultRubric")}</button
-      >
-    {/if}
     <p class="hint muted" data-testid="critic-status">
       {#if unsaved}
         {t("critic.saveFirst")}
@@ -246,11 +199,34 @@
     <BackgroundCritiqueFields
       bind:background
       bind:intensity
-      bind:scorePercent
-      bind:potentialPercent
+      {styles}
       {progress}
       {unsaved}
     />
+    <StyleList bind:styles />
+    <CritiqueScoreFields
+      bind:preset
+      bind:scorePercent
+      bind:potentialPercent
+      {styles}
+      {background}
+    />
+    <label class="field">
+      <span>{t("critic.rubric")}</span>
+      <textarea
+        rows="6"
+        bind:value={rubric}
+        placeholder={status?.default_rubric ?? ""}
+        data-testid="critic-rubric"></textarea>
+    </label>
+    {#if rubric !== ""}
+      <button
+        class="link"
+        onclick={() => (rubric = "")}
+        data-testid="critic-rubric-default">{t("critic.defaultRubric")}</button
+      >
+    {/if}
+    <p class="hint muted">{t("critic.rubricHint")}</p>
   {/if}
 </div>
 
@@ -284,10 +260,6 @@
     font: inherit;
     font-size: 0.85rem;
     resize: vertical;
-  }
-
-  .sub {
-    font-size: 0.9rem;
   }
 
   .hint {

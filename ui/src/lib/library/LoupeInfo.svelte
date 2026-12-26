@@ -7,11 +7,13 @@
   import {
     canReveal,
     critiquePhoto,
-    getCritique,
+    getCritiques,
+    getSettings,
     mergePeople,
     renamePerson,
     unmergePerson,
     revealInFolder,
+    type CriticPreset,
     type CriticStatus,
     type PhotoDetail,
     type PhotoSummary,
@@ -51,6 +53,15 @@
     await names.rename(id, name);
     if (!names.error) editing = null;
   }
+
+  /** The critique style that counts, from the settings. */
+  let mainStyle = $state<CriticPreset>("professional");
+  $effect(() => {
+    if (!critic?.enabled) return;
+    getSettings()
+      .then((s) => (mainStyle = s.critic.preset))
+      .catch(() => {});
+  });
 
   const percent = (score: number) => `${Math.round(score * 100)}%`;
 
@@ -251,7 +262,8 @@
     <Critique
       photoId={photo.id}
       status={critic}
-      load={getCritique}
+      main={mainStyle}
+      load={getCritiques}
       run={critiquePhoto}
     />
   {/if}

@@ -352,6 +352,40 @@ Alternative considered: keeping one context and removing the photo's part of
 its memory after each critique. It saves the copy, but the context borrows the
 model, and a fresh context per photo cannot carry anything over.
 
+Amendment: several styles, each for its own photos
+--------------------------------------------------
+
+:Date: 2026-12-26
+
+One critique per photo in one style was not enough: how good a photo is and
+whether it is worth storing for decades are different questions, asked of
+different photos. Decisions:
+
+- **A style is a question, not only a voice.** ``backup`` joins the three
+  presets. It rates from 0 to 10 how much a photo is worth keeping, with
+  criteria and a reply format of its own.
+- **One stored critique per photo and style**, under an analyzer name per
+  style (``critique:backup``). The table's key, photo and analyzer, already
+  allows it, so migration 30 only renames the existing rows after the style
+  in the settings. A critique by a style chosen earlier shows as outdated, as
+  before.
+- **Each style has a rule** for the photos the background critic gives it: any
+  of several groups, each with conditions that must all be met. That covers
+  every combination of "and" and "or" while it stays readable as a sentence.
+  Conditions reuse the library's filters, so a rule finds what the library
+  would show.
+- **The main style** (``preset``) alone feeds the critique score, so the
+  score means the same as before. ``backup`` cannot be it.
+- **The background critic plans critiques, not photos**, and goes style by
+  style within a priority group: changing the instructions costs about 1.7 s
+  each time.
+
+Alternatives considered: a table for critiques of its own (cleaner, but it
+moves data for no new ability); free text rules or an expression language
+(more to learn and to get wrong); one prompt that answers every style's
+question at once (cheaper, but the small model's ratings then follow each
+other, and each question could not have its own photos).
+
 Consequences
 ------------
 

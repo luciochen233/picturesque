@@ -393,6 +393,7 @@ fn photos_of_projects_and_of_none() {
     assert_eq!(of_none(), [1, 6]);
     c.set_dismissed(family, true).unwrap();
     assert_eq!(of_none(), [1, 4, 6]);
+    assert_eq!(of(&[family]), [] as [i64; 0]);
 }
 
 #[test]

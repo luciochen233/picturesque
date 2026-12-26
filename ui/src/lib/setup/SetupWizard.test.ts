@@ -30,6 +30,12 @@ const SETTINGS: Settings = {
     preset: "amateur",
     rubric: null,
     background: false,
+    styles: [
+      { style: "professional", run: false, photos: { any: [] } },
+      { style: "amateur", run: true, photos: { any: [] } },
+      { style: "beginner", run: false, photos: { any: [] } },
+      { style: "backup", run: false, photos: { any: [] } },
+    ],
     intensity: "gentle",
     score_weight: 0.25,
     potential_weight: 0.15,

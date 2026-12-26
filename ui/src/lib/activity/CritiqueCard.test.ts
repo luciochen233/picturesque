@@ -1,0 +1,50 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import CritiqueCard from "./CritiqueCard.svelte";
+import { STATUS } from "./critique.test";
+
+afterEach(cleanup);
+
+describe("CritiqueCard", () => {
+  it("counts critiques, not photos", () => {
+    render(CritiqueCard, { status: STATUS });
+    expect(screen.getByTestId("activity-critique-count")).toHaveTextContent(
+      "3 / 10 critiques written",
+    );
+    expect(screen.queryByTestId("activity-critique-styles")).toBeNull();
+  });
+
+  it("shows how far each style is when more than one runs", () => {
+    render(CritiqueCard, {
+      status: {
+        ...STATUS,
+        total: 10,
+        styles: [
+          ...STATUS.styles,
+          { style: "backup", critiqued: 0, stale: 0, missing: 0, total: 0 },
+        ],
+      },
+    });
+    const styles = screen.getByTestId("activity-critique-styles");
+    expect(styles).toHaveTextContent("Amateur: 3 / 10");
+    expect(styles).toHaveTextContent("Backup-worthy: 0 / 0");
+    expect(
+      screen.getByRole("progressbar", { name: "Progress of Amateur" }),
+    ).toHaveValue(3);
+  });
+
+  it("says when no style runs", async () => {
+    const onsettings = vi.fn();
+    render(CritiqueCard, {
+      status: { ...STATUS, running: false, total: 0, styles: [] },
+      onsettings,
+    });
+    expect(screen.getByTestId("activity-critique-no-style")).toHaveTextContent(
+      "No style is set to run in the background.",
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Settings" }),
+    );
+    expect(onsettings).toHaveBeenCalled();
+  });
+});

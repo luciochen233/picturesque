@@ -114,7 +114,7 @@ impl Latest {
             && c.paused.is_none()
         {
             let done = c.critiqued;
-            return Some(format!("Critiquing {done} of {}", c.total));
+            return Some(format!("Writing critiques: {done} of {}", c.total));
         }
         None
     }
@@ -146,6 +146,22 @@ mod tests {
             paused: None,
             waiting_for_models: Vec::new(),
             ai_unavailable: None,
+        }
+    }
+
+    fn critique(running: bool, critiqued: usize, total: usize) -> BackgroundCritiqueStatus {
+        BackgroundCritiqueStatus {
+            enabled: true,
+            running,
+            paused: None,
+            critiqued,
+            stale: 0,
+            missing: total - critiqued,
+            failed: 0,
+            total,
+            styles: Vec::new(),
+            seconds_per_photo: None,
+            seconds_left: None,
         }
     }
 
@@ -189,6 +205,11 @@ mod tests {
             (
                 AppEvent::ModelProgress(model(ModelState::Downloading)),
                 "Downloading CLIP",
+            ),
+            // Critiques, not photos: a photo may get several.
+            (
+                AppEvent::BackgroundCritiqueProgress(critique(true, 7, 40)),
+                "Writing critiques: 7 of 40",
             ),
         ];
         for (event, line) in cases {

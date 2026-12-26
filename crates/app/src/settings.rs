@@ -326,8 +326,12 @@ impl SettingsService {
 }
 
 mod critic;
+mod rule;
 mod sections;
+#[cfg(test)]
+mod style_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 pub use critic::*;
+pub use rule::*;
 pub use sections::*;

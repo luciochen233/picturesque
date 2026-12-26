@@ -2,20 +2,39 @@
 //! counting more (`docs/features/insights.rst`). The arithmetic is
 //! `core::insights`; this maps stored critiques in and the result out.
 
-use picturesque_core::insights::{self, HALF_LIFE_DAYS, MIN_CRITIQUES, Sample, summarize};
-use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+
+use picturesque_core::insights::{
+    self, HALF_LIFE_DAYS, MIN_CRITIQUES, Sample, extremes, summarize,
+};
+use picturesque_core::photo::{Photo, PhotoId};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::critic::prompt::Issue;
+use crate::critic::stored_as;
+use crate::settings::CriticPreset;
 
 mod advice;
 use crate::ports::catalog::{CatalogError, PhotoCatalog};
 pub use advice::Advice;
 
+/// The middle of the rating scale.
+const MIDDLE: f32 = 5.0;
+
 /// What the critiques of the library say (`library_insights`).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct LibraryInsights {
+    /// The style of critique these are about.
+    pub style: CriticPreset,
+    /// Every style with stored critiques, and how many.
+    pub styles: Vec<StyleCount>,
+    /// The highest rated photos, best first, and the lowest rated, worst
+    /// first; no photo is in both.
+    pub highest: Vec<RatedPhoto>,
+    pub lowest: Vec<RatedPhoto>,
     /// Stored critiques, whether current or outdated, rejects included.
     pub critiques: u32,
     /// Of those, the ones that name problem categories (made by prompt
@@ -41,6 +60,33 @@ pub struct LibraryInsights {
     /// What to work on, from the recurring problems and the settings they
     /// happen at; the most frequent first.
     pub advice: Vec<Advice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct StyleCount {
+    pub style: CriticPreset,
+    pub critiques: u32,
+}
+
+/// A photo with what its critique says in short.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct RatedPhoto {
+    #[ts(type = "number")]
+    pub photo_id: i64,
+    pub rating: f32,
+    pub summary: String,
+}
+
+/// Arguments of `library_insights`.
+#[derive(Debug, Clone, Copy, Default, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct InsightsArgs {
+    /// The main style (`critic.preset`) when absent.
+    #[ts(optional)]
+    pub style: Option<CriticPreset>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -105,16 +151,20 @@ impl From<insights::Setting> for InsightSetting {
     }
 }
 
+/// The rating of a stored critique, if it has one.
+fn rating(stored: &Value) -> Option<f32> {
+    stored["critique"]["rating"].as_f64().map(|r| r as f32)
+}
+
 /// The stored critique of a photo as a sample; `None` without a rating.
-fn sample(
-    id: picturesque_core::photo::PhotoId,
-    result: &serde_json::Value,
-    photo: Option<&picturesque_core::photo::Photo>,
-) -> Option<Sample<Issue>> {
-    let critique = &result["critique"];
-    let rating = critique["rating"].as_f64()? as f32;
-    // Critiques from before prompt version 4 have no `issues` key.
-    let issues = critique["issues"].as_array().map(|values| {
+fn sample(style: CriticPreset, stored: &Value, photo: &Photo) -> Option<Sample<Issue>> {
+    // Critiques from before prompt version 4 have no `issues` key. How much
+    // a photo is worth keeping is no problem of the photo.
+    let named = match style {
+        CriticPreset::Backup => None,
+        _ => stored["critique"]["issues"].as_array(),
+    };
+    let issues = named.map(|values| {
         let mut issues: Vec<Issue> = Vec::new();
         for issue in values
             .iter()
@@ -127,27 +177,88 @@ fn sample(
         issues
     });
     Some(Sample {
-        id,
-        rating,
+        id: photo.id,
+        rating: rating(stored)?,
         issues,
-        captured: photo.and_then(|p| p.metadata.captured_at.map(|t| t.local)),
-        exposure: photo.map(|p| p.metadata.exposure).unwrap_or_default(),
+        captured: photo.metadata.captured_at.map(|t| t.local),
+        exposure: photo.metadata.exposure,
     })
 }
 
-/// The insights of every stored critique. It works whether or not
-/// critiques are switched on: the stored ones stay readable.
-pub fn library_insights(catalog: &dyn PhotoCatalog) -> Result<LibraryInsights, CatalogError> {
-    let photos: std::collections::HashMap<_, _> = catalog
+/// The critiques stored in one style, of photos that still exist.
+fn stored(
+    catalog: &dyn PhotoCatalog,
+    style: CriticPreset,
+    photos: &HashMap<PhotoId, Photo>,
+) -> Result<BTreeMap<PhotoId, Value>, CatalogError> {
+    let mut critiques: BTreeMap<_, _> = catalog
+        .analysis_results(stored_as(style))?
+        .into_iter()
+        .collect();
+    critiques.retain(|id, stored| photos.contains_key(id) && rating(stored).is_some());
+    Ok(critiques)
+}
+
+/// The highest and the lowest rated photos. What a backup critique rates
+/// low is a photo that could go, so there the two also keep to their half
+/// of the scale: the least of many photos worth keeping is still worth it.
+fn rated(
+    style: CriticPreset,
+    samples: &[Sample<Issue>],
+    critiques: &BTreeMap<PhotoId, Value>,
+) -> (Vec<RatedPhoto>, Vec<RatedPhoto>) {
+    let (mut highest, mut lowest) = extremes(samples);
+    if style == CriticPreset::Backup {
+        highest.retain(|s| s.rating >= MIDDLE);
+        lowest.retain(|s| s.rating < MIDDLE);
+    }
+    let with_summary = |found: Vec<&Sample<Issue>>| {
+        found
+            .into_iter()
+            .map(|s| RatedPhoto {
+                photo_id: s.id.0,
+                rating: s.rating,
+                summary: critiques
+                    .get(&s.id)
+                    .and_then(|stored| stored["critique"]["summary"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+            .collect()
+    };
+    (with_summary(highest), with_summary(lowest))
+}
+
+/// The insights of every stored critique in one style. It works whether or
+/// not critiques are switched on: the stored ones stay readable.
+pub fn library_insights(
+    catalog: &dyn PhotoCatalog,
+    style: CriticPreset,
+) -> Result<LibraryInsights, CatalogError> {
+    let photos: HashMap<_, _> = catalog
         .all_photos()?
         .into_iter()
         .map(|p| (p.id, p))
         .collect();
-    let samples: Vec<Sample<Issue>> = catalog
-        .analysis_results(crate::critic::ID)?
+    let mut styles = Vec::new();
+    let mut critiques = BTreeMap::new();
+    for each in CriticPreset::ALL {
+        let found = stored(catalog, each, &photos)?;
+        if !found.is_empty() {
+            styles.push(StyleCount {
+                style: each,
+                critiques: found.len() as u32,
+            });
+        }
+        if each == style {
+            critiques = found;
+        }
+    }
+    let samples: Vec<Sample<Issue>> = critiques
         .iter()
-        .filter_map(|(id, result)| sample(*id, result, photos.get(id)))
+        .filter_map(|(id, stored)| sample(style, stored, photos.get(id)?))
         .collect();
+    let (highest, lowest) = rated(style, &samples, &critiques);
     // Ages are measured to the newest capture; without any, no photo has an
     // age, so the date used does not matter.
     let now = samples
@@ -181,6 +292,10 @@ pub fn library_insights(catalog: &dyn PhotoCatalog) -> Result<LibraryInsights, C
         })
         .collect();
     Ok(LibraryInsights {
+        style,
+        styles,
+        highest,
+        lowest,
         critiques: result.critiques as u32,
         with_issues: result.with_issues as u32,
         min_critiques: MIN_CRITIQUES as u32,

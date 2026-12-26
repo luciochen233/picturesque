@@ -310,6 +310,12 @@ how many have run. Each migration runs in its own transaction.
        (``name``, ``kept``, ``dismissed``, ``created_at``) and
        ``project_photo`` (primary key project and photo, ``kind``; deleted
        with either) (:doc:`ADR-0025 </architecture/decisions/0025-projects>`)
+   * - 30
+     - ``0030_critique_styles.sql``
+     - No new table: the critiques in ``analysis`` move from the analyzer
+       ``critique`` to one per style, ``critique:amateur`` for example,
+       named after the style in the settings
+       (:doc:`ADR-0016 </architecture/decisions/0016-local-vision-language-critic>`)
 
 Conventions:
 

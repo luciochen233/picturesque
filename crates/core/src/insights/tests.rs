@@ -280,3 +280,59 @@ fn setting_buckets_cover_their_edges() {
     assert_eq!(at(Setting::Shutter, time(0, 1)), None);
     assert_eq!(at(Setting::Aperture, f(0.0)), None);
 }
+
+#[test]
+fn the_highest_and_lowest_rated_photos_are_those_off_the_average() {
+    // (ratings of photos 1, 2, 3…, the highest, the lowest)
+    type Case = (&'static [f32], &'static [i64], &'static [i64]);
+    let cases: [Case; 8] = [
+        (&[], &[], &[]),
+        // Too few to say.
+        (&[0.0, 5.0, 10.0], &[], &[]),
+        (&[7.0, 2.0, 9.0, 4.0], &[3, 1], &[2, 4]),
+        // All the same, also where a sum of them is not exact in f32.
+        (&[7.3; 11], &[], &[]),
+        (&[0.0; 5], &[], &[]),
+        // One stands out; the average itself is neither.
+        (&[8.0, 8.0, 8.0, 3.0], &[1, 2, 3], &[4]),
+        (&[5.0, 5.0, 0.0, 10.0], &[4], &[3]),
+        // At most six of each.
+        (
+            &[
+                1.0, 2.0, 3.0, 4.0, 1.5, 2.5, 3.5, 6.0, 7.0, 8.0, 9.0, 6.5, 7.5, 8.5,
+            ],
+            &[11, 14, 10, 13, 9, 12],
+            &[1, 5, 2, 6, 3, 7],
+        ),
+    ];
+    for (ratings, highest, lowest) in cases {
+        let samples: Vec<_> = (1..)
+            .zip(ratings)
+            .map(|(id, rating)| sample(id, *rating, None, 0))
+            .collect();
+        let (high, low) = extremes(&samples);
+        let ids = |found: Vec<&Sample<&str>>| found.iter().map(|s| s.id.0).collect::<Vec<_>>();
+        assert_eq!(
+            (ids(high), ids(low)),
+            (highest.into(), lowest.into()),
+            "{ratings:?}"
+        );
+    }
+}
+
+#[test]
+fn of_equally_rated_photos_the_most_recent_comes_first() {
+    let mut samples = vec![
+        sample(1, 2.0, None, 30),
+        sample(2, 9.0, None, 400),
+        sample(3, 9.0, None, 0),
+        sample(4, 9.0, None, 0),
+        sample(5, 9.0, None, 1),
+    ];
+    samples[4].captured = None;
+
+    let (highest, _) = extremes(&samples);
+
+    let ids: Vec<_> = highest.iter().map(|s| s.id.0).collect();
+    assert_eq!(ids, [3, 4, 2, 5]);
+}

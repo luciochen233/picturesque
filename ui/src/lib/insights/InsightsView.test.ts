@@ -5,6 +5,10 @@ import type { LibraryInsights } from "../api";
 import InsightsView from "./InsightsView.svelte";
 
 const EMPTY: LibraryInsights = {
+  style: "professional",
+  styles: [],
+  highest: [],
+  lowest: [],
   critiques: 0,
   with_issues: 0,
   min_critiques: 10,

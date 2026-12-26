@@ -52,6 +52,7 @@ struct State {
     sync_fails: bool,
 }
 
+mod matching;
 mod people;
 pub use people::MemoryPeople;
 mod projects;
@@ -563,39 +564,15 @@ impl PhotoCatalog for MemoryCatalog {
         Ok(())
     }
 
-    /// Only the flag and photo-id filters, newest (or oldest) first, in one
-    /// page;
-    /// queries are tested in full against SQLite.
+    /// Only the filters of [`Self::matching`], newest (or oldest) first, in
+    /// one page; queries are tested in full against SQLite.
     fn query(
         &self,
         query: &crate::library::PhotoQuery,
     ) -> Result<crate::library::PhotoPage, CatalogError> {
         let decisions = self.decisions.lock().unwrap().clone();
         let scores = self.scores.lock().unwrap().clone();
-        let keeper = |id: &PhotoId| scores.get(id).is_some_and(|s| s.keeper);
-        let mut photos: Vec<Photo> = self
-            .photos
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|p| {
-                let flag = decisions.get(&p.id).map(|d| d.flag).unwrap_or_default();
-                let auto = keeper(&p.id) && flag == picturesque_core::decision::Flag::Unflagged;
-                // Flags and auto-picked photos match either.
-                let decided = match (&query.flags, query.auto_picked == Some(true)) {
-                    (None, false) => true,
-                    (None, true) => auto,
-                    (Some(f), false) => f.contains(&flag),
-                    (Some(f), true) => f.contains(&flag) || auto,
-                };
-                decided
-                    && query
-                        .photo_ids
-                        .as_ref()
-                        .is_none_or(|ids| ids.contains(&p.id.0))
-            })
-            .cloned()
-            .collect();
+        let mut photos = self.matching(query);
         photos.sort_by(|a, b| {
             let t = |p: &Photo| p.metadata.captured_at.map(|t| t.local);
             t(b).cmp(&t(a)).then(b.id.cmp(&a.id))
@@ -636,7 +613,7 @@ impl PhotoCatalog for MemoryCatalog {
                     aesthetic: None,
                     eyes_closed: None,
                     faces: 0,
-                    keeper: keeper(&p.id),
+                    keeper: scores.get(&p.id).is_some_and(|s| s.keeper),
                     suggested_reject: None,
                 }
             })
@@ -647,6 +624,13 @@ impl PhotoCatalog for MemoryCatalog {
             next_cursor: None,
             total,
         })
+    }
+
+    fn matching_photos(
+        &self,
+        query: &crate::library::PhotoQuery,
+    ) -> Result<Vec<PhotoId>, CatalogError> {
+        Ok(self.matching(query).iter().map(|p| p.id).collect())
     }
 
     fn facets(
@@ -945,6 +929,22 @@ impl PhotoCatalog for MemoryCatalog {
             .collect();
         results.sort_by_key(|(id, _)| *id);
         Ok(results)
+    }
+
+    fn analyzed_photos(&self, analyzer: AnalyzerId) -> Result<Vec<PhotoId>, CatalogError> {
+        let results = self.analysis_results(analyzer)?;
+        Ok(results.into_iter().map(|(id, _)| id).collect())
+    }
+
+    fn critiques_by(
+        &self,
+        analyzer: AnalyzerId,
+        model: &str,
+        rubric: &str,
+    ) -> Result<Vec<(PhotoId, bool)>, CatalogError> {
+        let stored = self.analysis_results(analyzer)?;
+        let current = |r: &serde_json::Value| r["model"] == model && r["rubric"] == rubric;
+        Ok(stored.iter().map(|(id, r)| (*id, current(r))).collect())
     }
 
     fn series_photos(&self) -> Result<Vec<crate::ports::catalog::SeriesPhoto>, CatalogError> {

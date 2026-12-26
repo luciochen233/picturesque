@@ -42,7 +42,7 @@ impl SeriesService {
         let mut lifts = HashMap::new();
         let ratings: Vec<(PhotoId, f32)> = self
             .catalog
-            .analysis_results(crate::critic::ID)?
+            .analysis_results(crate::critic::stored_as(settings.critic.preset))?
             .into_iter()
             .filter(|(id, _)| !rejected.contains(id))
             .filter_map(|(id, r)| {

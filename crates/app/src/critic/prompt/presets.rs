@@ -159,6 +159,8 @@ pub(in crate::critic) fn system_prompt(preset: CriticPreset, rubric: &str) -> St
         CriticPreset::Professional => (PROFESSIONAL_INTRO, PROFESSIONAL_RATING, PROFESSIONAL_TIPS),
         CriticPreset::Amateur => (AMATEUR_INTRO, AMATEUR_RATING, AMATEUR_TIPS),
         CriticPreset::Beginner => (BEGINNER_INTRO, BEGINNER_RATING, BEGINNER_TIPS),
+        // Written by the prompt task.
+        CriticPreset::Backup => (AMATEUR_INTRO, AMATEUR_RATING, AMATEUR_TIPS),
     };
     format!(
         "{intro}\n\nAssess the photograph against this rubric:\n{rubric}\n\n{FLAWS_FIRST}\n\n\

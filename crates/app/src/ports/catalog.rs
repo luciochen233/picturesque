@@ -166,6 +166,10 @@ pub trait PhotoCatalog: Send + Sync {
     /// A page of photos matching `query` (already validated).
     fn query(&self, query: &PhotoQuery) -> Result<PhotoPage, CatalogError>;
 
+    /// Every photo matching `query` (already validated), in no order; its
+    /// sort, cursor and page size are ignored.
+    fn matching_photos(&self, query: &PhotoQuery) -> Result<Vec<PhotoId>, CatalogError>;
+
     /// Values present in the library, for filters. With a filter, `total`
     /// and `days` count only matching photos (they drive the timeline
     /// layout); the option lists always cover the whole library.
@@ -270,6 +274,19 @@ pub trait PhotoCatalog: Send + Sync {
         &self,
         analyzer: AnalyzerId,
     ) -> Result<Vec<(PhotoId, serde_json::Value)>, CatalogError>;
+
+    /// The photos with a current result of `analyzer` (at its version), also
+    /// one marked for analysis again; without reading the results.
+    fn analyzed_photos(&self, analyzer: AnalyzerId) -> Result<Vec<PhotoId>, CatalogError>;
+
+    /// The photos with a critique stored as `analyzer`, each with whether
+    /// `model` wrote it from `rubric` (`critic::prompt::rubric_key`).
+    fn critiques_by(
+        &self,
+        analyzer: AnalyzerId,
+        model: &str,
+        rubric: &str,
+    ) -> Result<Vec<(PhotoId, bool)>, CatalogError>;
 
     /// Every photo's capture time with its UTC offset, GPS position and
     /// exposure settings.

@@ -35,6 +35,9 @@ import type { DecisionView } from "./generated/DecisionView";
 import type { PhotoDetail } from "./generated/PhotoDetail";
 import type { LibraryStats } from "./generated/LibraryStats";
 import type { LibraryInsights } from "./generated/LibraryInsights";
+import type { CriticPreset } from "./generated/CriticPreset";
+import type { PhotoRule } from "./generated/PhotoRule";
+import type { RuleCount } from "./generated/RuleCount";
 import type { PhotoFacets } from "./generated/PhotoFacets";
 import type { PersonView } from "./generated/PersonView";
 import type { ReanalyzeResult } from "./generated/ReanalyzeResult";
@@ -64,6 +67,15 @@ export type { CriticStatus } from "./generated/CriticStatus";
 export type { BackgroundCritiqueStatus } from "./generated/BackgroundCritiqueStatus";
 export type { CriticIntensity } from "./generated/CriticIntensity";
 export type { CriticPreset } from "./generated/CriticPreset";
+export type { CriticStyle } from "./generated/CriticStyle";
+export type { StyleProgress } from "./generated/StyleProgress";
+export type { PhotoRule } from "./generated/PhotoRule";
+export type { RuleGroup } from "./generated/RuleGroup";
+export type { RuleCondition } from "./generated/RuleCondition";
+export type { RuleFlag } from "./generated/RuleFlag";
+export type { RuleSetting } from "./generated/RuleSetting";
+export type { FileFormat } from "./generated/FileFormat";
+export type { RuleCount } from "./generated/RuleCount";
 export type { CritiqueView } from "./generated/CritiqueView";
 export type { Fixable } from "./generated/Fixable";
 export type { Issue } from "./generated/Issue";
@@ -75,6 +87,8 @@ export type { GearStats } from "./generated/GearStats";
 export type { KeeperCounts } from "./generated/KeeperCounts";
 export type { LibraryStats } from "./generated/LibraryStats";
 export type { LibraryInsights } from "./generated/LibraryInsights";
+export type { RatedPhoto } from "./generated/RatedPhoto";
+export type { StyleCount } from "./generated/StyleCount";
 export type { IssueInsight } from "./generated/IssueInsight";
 export type { TrendBucket } from "./generated/TrendBucket";
 export type { SettingHabit } from "./generated/SettingHabit";
@@ -421,9 +435,17 @@ export function libraryStats(): Promise<LibraryStats> {
   return transport.call<LibraryStats>("library_stats");
 }
 
-/** What the stored critiques say together; recent ones count more. */
-export function libraryInsights(): Promise<LibraryInsights> {
-  return transport.call<LibraryInsights>("library_insights");
+/**
+ * What the stored critiques of one style (the main one unless given) say
+ * together; recent ones count more.
+ */
+export function libraryInsights(
+  style?: CriticPreset,
+): Promise<LibraryInsights> {
+  return transport.call<LibraryInsights>(
+    "library_insights",
+    style ? { style } : {},
+  );
 }
 
 /** Changes photos' flags and/or ratings; returns the resulting decisions. */
@@ -650,9 +672,9 @@ export function reportActivity(): Promise<null> {
   return transport.call<null>("report_activity");
 }
 
-/** The stored critique of a photo by the current model and rubric. */
-export function getCritique(photoId: number): Promise<CritiqueView | null> {
-  return transport.call<CritiqueView | null>("get_critique", {
+/** A photo's stored critiques, at most one per style, the main style first. */
+export function getCritiques(photoId: number): Promise<CritiqueView[]> {
+  return transport.call<CritiqueView[]>("get_critiques", {
     photo_id: photoId,
   });
 }
@@ -660,12 +682,19 @@ export function getCritique(photoId: number): Promise<CritiqueView | null> {
 /** Asks the model to critique a photo (or returns the stored critique). */
 export function critiquePhoto(
   photoId: number,
+  style: CriticPreset,
   refresh = false,
 ): Promise<CritiqueView> {
   return transport.call<CritiqueView>("critique_photo", {
     photo_id: photoId,
+    style,
     refresh,
   });
+}
+
+/** How many photos a rule matches. */
+export function countRulePhotos(photos: PhotoRule): Promise<RuleCount> {
+  return transport.call<RuleCount>("count_rule_photos", { photos });
 }
 
 /** The AI models the app offers, with licenses and download state. */

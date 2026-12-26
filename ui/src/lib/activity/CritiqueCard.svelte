@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import type { BackgroundCritiqueStatus } from "../api";
+  import { styleName } from "../ai/styles";
   import {
     critiqueExtraLines,
     critiqueFailedLine,
@@ -51,12 +52,42 @@
         >
       {/if}
     </p>
+  {:else if status.styles.length === 0}
+    <p class="muted" data-testid="activity-critique-no-style">
+      {t("critique.noStyle")}
+      {#if onsettings}
+        <button class="link" onclick={onsettings}
+          >{t("common.openSettings")}</button
+        >
+      {/if}
+    </p>
   {:else}
     <p data-testid="activity-critique-count">
       {t("critique.count", { done: status.critiqued, total: status.total })}
     </p>
     <progress max="100" value={percent} aria-label={t("critique.progress")}
     ></progress>
+    {#if status.styles.length > 1}
+      <ul class="styles" data-testid="activity-critique-styles">
+        {#each status.styles as s (s.style)}
+          {@const style = styleName(s.style)}
+          <li>
+            <span
+              >{t("critique.styleLine", {
+                style,
+                done: s.critiqued,
+                total: s.total,
+              })}</span
+            >
+            <progress
+              max={Math.max(1, s.total)}
+              value={s.critiqued}
+              aria-label={t("critique.styleProgress", { style })}
+            ></progress>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <ul data-testid="activity-critique-details">
       {#if status.paused && !status.running}
         <li>{critiqueHeadline(status)}</li>
@@ -86,6 +117,14 @@
 
   progress {
     width: 100%;
+  }
+
+  .styles {
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
   }
 
   .link {

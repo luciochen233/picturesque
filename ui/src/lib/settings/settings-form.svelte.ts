@@ -11,6 +11,13 @@ import type {
   Settings,
   SettingsUpdate,
 } from "../api";
+import { ruleProblem } from "../ai/photo-rule";
+import {
+  draftedStyles,
+  sameStyles,
+  styleDrafts,
+  type StyleDraft,
+} from "../ai/styles";
 import { validPercent } from "./percent";
 
 /** The critic's fields as edited; weights in percent. */
@@ -19,9 +26,12 @@ export interface CriticForm {
   backend: CriticEngine;
   server: string;
   model: string;
+  /** The main style. */
   preset: CriticPreset;
   rubric: string;
   background: boolean;
+  /** Every style, with its photo rule as typed. */
+  styles: StyleDraft[];
   intensity: CriticIntensity;
   /** Share of critiques in the aesthetic score, in percent. */
   scorePercent: number | null;
@@ -75,6 +85,7 @@ export class SettingsForm {
     preset: "professional",
     rubric: "",
     background: false,
+    styles: styleDrafts([]),
     intensity: "gentle",
     scorePercent: 25,
     potentialPercent: 15,
@@ -87,9 +98,20 @@ export class SettingsForm {
     validPercent(this.critic.potentialPercent),
   );
   readonly tasteValid = $derived(validPercent(this.tastePercent));
-  /** Every percent field holds a valid value. */
+  /** The first style whose photo rule misses something, or `null`. With
+   * critiques off the rules are not on the page, so they block nothing. */
+  readonly unfinishedStyle = $derived(
+    this.critic.enabled
+      ? (this.critic.styles.find((s) => ruleProblem(s.photos))?.style ?? null)
+      : null,
+  );
+  /** Every percent field holds a valid value, and every photo rule is
+   * finished. */
   readonly valid = $derived(
-    this.scoreValid && this.potentialValid && this.tasteValid,
+    this.scoreValid &&
+      this.potentialValid &&
+      this.tasteValid &&
+      this.unfinishedStyle === null,
   );
 
   readonly seriesChanged = $derived.by(() => {
@@ -149,6 +171,8 @@ export class SettingsForm {
         c.preset !== s.preset ||
         c.rubric.trim() !== (s.rubric ?? "") ||
         c.background !== s.background ||
+        this.unfinishedStyle !== null ||
+        !sameStyles(draftedStyles(c.styles, s.styles), s.styles) ||
         c.intensity !== s.intensity ||
         (this.scoreValid && c.scorePercent !== percent(s.score_weight)) ||
         (this.potentialValid &&
@@ -226,6 +250,7 @@ export class SettingsForm {
       preset: c.preset,
       rubric: c.rubric ?? "",
       background: c.background,
+      styles: styleDrafts(c.styles),
       intensity: c.intensity,
       scorePercent: percent(c.score_weight),
       potentialPercent: percent(c.potential_weight),
@@ -266,6 +291,7 @@ export class SettingsForm {
         preset: c.preset,
         rubric: c.rubric.trim() || null,
         background: c.background,
+        styles: draftedStyles(c.styles, s.critic.styles),
         intensity: c.intensity,
         score_weight: (c.scorePercent ?? 0) / 100,
         potential_weight: (c.potentialPercent ?? 0) / 100,
