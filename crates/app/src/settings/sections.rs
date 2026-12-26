@@ -309,3 +309,39 @@ pub enum SidecarNaming {
     /// `IMG_0042.xmp`: read by Lightroom and Bridge.
     BaseName,
 }
+
+/// Which background work waits until nobody uses the computer
+/// (`docs/features/background-work.rst`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct IdleSettings {
+    /// How long keyboard, mouse and trackpad must rest, in minutes.
+    pub minutes: u32,
+    /// The background critic waits.
+    pub critic: bool,
+    /// The analysis of new photos waits.
+    pub analysis: bool,
+}
+
+impl Default for IdleSettings {
+    fn default() -> Self {
+        Self {
+            minutes: 15,
+            critic: true,
+            analysis: false,
+        }
+    }
+}
+
+impl IdleSettings {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if (1..=240).contains(&self.minutes) {
+            return Ok(());
+        }
+        Err(format!(
+            "Background work can wait for 1–240 minutes without use, got {}.",
+            self.minutes
+        ))
+    }
+}

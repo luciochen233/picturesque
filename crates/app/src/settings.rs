@@ -48,6 +48,8 @@ pub struct Settings {
     pub taste: TasteSettings,
     /// Photo critiques from a local vision-language model.
     pub critic: CriticSettings,
+    /// Which background work waits until nobody uses the computer.
+    pub idle: IdleSettings,
     /// What the user has already been shown.
     pub onboarding: OnboardingSettings,
     /// The folder being culled in place, reopened at startup; `None` while
@@ -81,6 +83,7 @@ impl Default for Settings {
             auto_pick: AutoPickSettings::default(),
             taste: TasteSettings::default(),
             critic: CriticSettings::default(),
+            idle: IdleSettings::default(),
             onboarding: OnboardingSettings::default(),
             open_folder: None,
             recent_folders: Vec::new(),
@@ -117,6 +120,8 @@ pub struct SettingsUpdate {
     pub taste: Option<TasteSettings>,
     #[ts(optional)]
     pub critic: Option<CriticSettings>,
+    #[ts(optional)]
+    pub idle: Option<IdleSettings>,
     #[ts(optional)]
     pub onboarding: Option<OnboardingSettings>,
     #[ts(optional)]
@@ -304,6 +309,10 @@ impl SettingsService {
         if let Some(critic) = update.critic {
             critic.validate().map_err(SettingsError::Invalid)?;
             settings.critic = critic;
+        }
+        if let Some(idle) = update.idle {
+            idle.validate().map_err(SettingsError::Invalid)?;
+            settings.idle = idle;
         }
         if let Some(onboarding) = update.onboarding {
             settings.onboarding = onboarding;

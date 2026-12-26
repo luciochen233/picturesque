@@ -32,3 +32,4 @@ reused; superseded decisions stay in place and link to their replacement.
    0023-smart-series
    0024-days
    0025-projects
+   0026-background-work-and-the-idle-computer

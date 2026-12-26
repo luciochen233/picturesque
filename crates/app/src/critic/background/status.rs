@@ -1,8 +1,4 @@
-//! The background critic's status: what the UI shows, and when the user
-//! was last active.
-
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+//! The background critic's status: what the UI shows.
 
 use serde::Serialize;
 use ts_rs::TS;
@@ -12,7 +8,7 @@ use super::plan::Plan;
 use crate::background::PauseReason;
 use crate::ports::catalog::CatalogError;
 use crate::ports::events::AppEvent;
-use crate::settings::{CriticPreset, CriticSettings};
+use crate::settings::{CriticPreset, CriticSettings, Settings};
 
 /// Returned by `background_critique_status` and sent as
 /// `background_critique_progress`.
@@ -60,44 +56,14 @@ pub struct StyleProgress {
     pub total: usize,
 }
 
-/// When the user last used the app (`report_activity`).
-#[derive(Debug)]
-pub struct Activity(Mutex<Instant>);
-
-impl Default for Activity {
-    fn default() -> Self {
-        Self(Mutex::new(Instant::now()))
-    }
-}
-
-impl Activity {
-    pub fn touch(&self) {
-        *self.0.lock().expect("activity lock") = Instant::now();
-    }
-
-    /// Pretends the last activity was at `at` (tests).
-    #[cfg(test)]
-    pub fn since(&self, at: Instant) {
-        *self.0.lock().expect("activity lock") = at;
-    }
-
-    pub fn idle_for(&self) -> Duration {
-        self.0.lock().expect("activity lock").elapsed()
-    }
-}
-
 impl BackgroundCritic {
-    /// Sets why it waits; reports it if that changed.
-    pub(super) fn set_paused(&self, reason: Option<PauseReason>) {
-        let changed = {
-            let mut state = self.state.lock().expect("background lock");
-            let changed = state.paused != reason;
-            state.paused = reason;
-            changed
-        };
-        if changed {
-            self.report();
-        }
+    /// Sets why it waits; whether that changed.
+    pub(super) fn set_paused(&self, reason: Option<PauseReason>) -> bool {
+        let mut state = self.state.lock().expect("background lock");
+        state.started = false;
+        let changed = state.paused != reason;
+        state.paused = reason;
+        changed
     }
 
     /// Clears the reason it waited, without reporting; whether there was
@@ -112,7 +78,7 @@ impl BackgroundCritic {
     }
 
     pub fn status(&self) -> Result<BackgroundCritiqueStatus, CatalogError> {
-        let settings = self.critic_settings()?;
+        let settings = self.settings()?.critic;
         Ok(self.status_of(&settings, &self.plan(&settings)?))
     }
 
@@ -139,7 +105,9 @@ impl BackgroundCritic {
 
     /// Sends the status to the UI.
     pub fn report(&self) {
-        if let Ok(settings) = self.critic_settings()
+        if let Ok(Settings {
+            critic: settings, ..
+        }) = self.settings()
             && let Ok(plan) = self.plan(&settings)
         {
             self.report_plan(&settings, &plan);

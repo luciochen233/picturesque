@@ -39,6 +39,9 @@ export interface CriticForm {
   potentialPercent: number | null;
 }
 
+/** The longest wait for an idle computer that can be set. */
+export const MAX_IDLE_MINUTES = 240;
+
 const percent = (fraction: number) => Math.round(fraction * 100);
 
 /**
@@ -90,6 +93,12 @@ export class SettingsForm {
     scorePercent: 25,
     potentialPercent: 15,
   });
+  /** Which background work waits until nobody uses the computer. */
+  idle = $state<{
+    minutes: number | null;
+    critic: boolean;
+    analysis: boolean;
+  }>({ minutes: 15, critic: true, analysis: false });
   provider = $state<ProviderChoice>("auto");
   detectPoses = $state(true);
 
@@ -105,12 +114,20 @@ export class SettingsForm {
       ? (this.critic.styles.find((s) => ruleProblem(s.photos))?.style ?? null)
       : null,
   );
+  /** The minutes matter only while something waits. */
+  readonly idleValid = $derived(
+    (!this.idle.critic && !this.idle.analysis) ||
+      (Number.isInteger(this.idle.minutes) &&
+        this.idle.minutes! >= 1 &&
+        this.idle.minutes! <= MAX_IDLE_MINUTES),
+  );
   /** Every percent field holds a valid value, and every photo rule is
    * finished. */
   readonly valid = $derived(
     this.scoreValid &&
       this.potentialValid &&
       this.tasteValid &&
+      this.idleValid &&
       this.unfinishedStyle === null,
   );
 
@@ -180,6 +197,17 @@ export class SettingsForm {
     );
   });
 
+  readonly idleChanged = $derived.by(() => {
+    const s = this.saved?.idle;
+    const i = this.idle;
+    return (
+      !!s &&
+      (i.critic !== s.critic ||
+        i.analysis !== s.analysis ||
+        i.minutes !== s.minutes)
+    );
+  });
+
   readonly aiChanged = $derived(
     this.saved !== null &&
       (this.provider !== this.saved.ai.provider ||
@@ -199,6 +227,7 @@ export class SettingsForm {
       !!s &&
       (this.tasteChanged ||
         this.criticChanged ||
+        this.idleChanged ||
         this.seriesChanged ||
         this.rankingChanged ||
         this.autoPickChanged ||
@@ -241,6 +270,7 @@ export class SettingsForm {
     this.detectPoses = settings.ai.pose;
     this.tastePercent = percent(settings.taste.personal_weight);
     this.tasteShared = settings.taste.shared;
+    this.idle = { ...settings.idle };
     const c = settings.critic;
     this.critic = {
       enabled: c.enabled,
@@ -297,6 +327,11 @@ export class SettingsForm {
         potential_weight: (c.potentialPercent ?? 0) / 100,
       };
     }
+    if (this.idleChanged)
+      update.idle = {
+        ...this.idle,
+        minutes: this.idle.minutes ?? s.idle.minutes,
+      };
     if (this.autoPickChanged)
       update.auto_pick = {
         enabled: this.autoPick,

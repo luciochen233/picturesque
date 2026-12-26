@@ -467,3 +467,27 @@ fn remembers_that_the_culling_tour_was_seen() {
     assert!(saved.onboarding.tour_done);
     assert!(service.get().unwrap().onboarding.tour_done);
 }
+
+#[test]
+fn the_idle_time_is_validated() {
+    let (service, _) = service(&[]);
+    for (minutes, ok) in [(0, false), (1, true), (15, true), (240, true), (241, false)] {
+        let update = SettingsUpdate {
+            idle: Some(IdleSettings {
+                minutes,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(service.update(update).is_ok(), ok, "{minutes}");
+    }
+}
+
+#[test]
+fn the_former_when_idle_intensity_reads_as_full_speed() {
+    let stored = serde_json::json!({ "critic": { "intensity": "when_idle" } });
+    let settings: Settings = serde_json::from_value(stored).unwrap();
+    assert_eq!(settings.critic.intensity, CriticIntensity::Full);
+    // Waiting is a setting of its own now, on by default.
+    assert!(settings.idle.critic);
+}

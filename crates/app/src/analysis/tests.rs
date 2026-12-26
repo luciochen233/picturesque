@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{ANALYSIS_EDGE, AnalysisInput, AnalysisService, AnalysisStatus, Analyzer};
 use crate::api::Api;
-use crate::background::PauseReason;
+use crate::background::{IdleGate, PauseReason};
 use crate::ports::catalog::{AnalyzerId, PhotoCatalog};
 use crate::ports::events::AppEvent;
 use crate::ports::settings::SettingsStore;
@@ -534,4 +534,35 @@ fn reanalyzing_says_which_analyses_wait_for_models() {
             ],
         })
     );
+}
+
+#[test]
+fn analysis_waits_for_an_idle_computer_only_when_set_to() {
+    let (world, _ids) = world(1);
+    let analysis = service(&world, vec![Recorder::new("sharpness", 1)]);
+    analysis.wait_for_idle(
+        Arc::new(IdleGate::new(world.computer.clone())),
+        world.settings.clone(),
+    );
+    *world.computer.idle.lock().unwrap() = Some(Duration::ZERO);
+    // By default new photos are analyzed at once.
+    assert_eq!(analysis.waits(), None);
+
+    let mut settings = world.settings.load_settings().unwrap();
+    settings.idle.analysis = true;
+    world.settings.save_settings(&settings).unwrap();
+    let reason = analysis.waits().unwrap();
+    assert_eq!(reason, PauseReason::InUse { minutes: 15 });
+    analysis.pause(reason.clone());
+    assert_eq!(analysis.status().paused, Some(reason));
+
+    *world.computer.idle.lock().unwrap() = None;
+    assert_eq!(analysis.waits(), None);
+    analysis.resume();
+    assert_eq!(analysis.status().paused, None);
+
+    // With nothing left it waits for nothing.
+    assert_eq!(analysis.run_until_idle(), 1);
+    *world.computer.idle.lock().unwrap() = Some(Duration::ZERO);
+    assert_eq!(analysis.waits(), None);
 }

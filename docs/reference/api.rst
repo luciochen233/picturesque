@@ -471,7 +471,8 @@ Commands
    ``enabled`` means the background critic is on (and critiques are on).
    ``running`` means it is writing a critique now. ``paused`` is the reason
    it waits, or ``null``: an object whose ``kind`` the UI words in the user's
-   language, for example ``{ "kind": "import" }`` or ``{ "kind": "battery" }``;
+   language, for example ``{ "kind": "import" }`` or ``{ "kind": "in_use",
+   "minutes": 15 }`` (:ref:`features-background-idle`);
    ``{ "kind": "problem", "message": "…" }`` is something to put right, such as
    a model that is not downloaded. The other numbers count critiques,
    one for each style that runs and each photo its rule takes, rejects
@@ -488,8 +489,9 @@ Commands
 
 ``report_activity``
    No arguments. Returns ``null``. The UI calls it at most every 30 seconds
-   while the user is active; the ``when_idle`` critique intensity
-   (:ref:`reference-settings-critic`) depends on these calls.
+   while the user is active. Work that waits for an idle computer
+   (:ref:`features-background-idle`) depends on these calls where the system
+   does not tell the time since the last input.
 
 ``ai_status``
    No arguments. Where local AI models run (:doc:`/features/ai`):

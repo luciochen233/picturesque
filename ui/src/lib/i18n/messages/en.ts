@@ -132,6 +132,16 @@ export const en = {
   "settings.reanalyze": "Re-analyze all photos",
   "settings.reanalyzeConfirm":
     "Analyze every photo in the library again? This runs in the background and can take a while.",
+  "settings.idle": "Background work",
+  "settings.idle.critic":
+    "The background critic waits until nobody uses the computer",
+  "settings.idle.analysis":
+    "The analysis of new photos waits until nobody uses the computer",
+  "settings.idle.after": "Start after",
+  "settings.idle.minutes": "minutes without keyboard, mouse or trackpad",
+  "settings.idle.invalid": "Enter a whole number of minutes from 1 to {max}.",
+  "settings.idle.hint":
+    "It also waits while the computer runs on battery, an app keeps the screen on (a film, a call) or other programs are busy. When you come back, it finishes the photo it is on and stops.",
   "settings.critic": "AI critic",
   "settings.save": "Save",
   "settings.saved": "Saved.",
@@ -277,6 +287,12 @@ export const en = {
   "ring.analyzing": "Analyzing {done} / {total}",
   "ring.upToDate": "Up to date",
   // Why background work waits (activity/pause.ts), after "paused: ".
+  "pause.inUse": {
+    one: "until nobody has used the computer for {count} minute",
+    other: "until nobody has used the computer for {count} minutes",
+  },
+  "pause.screenInUse": "an app keeps the screen on (a film, a call)",
+  "pause.busy": "other programs keep the processor busy",
   "pause.import": "photos are being imported",
   "pause.analysis": "photos are being analyzed",
   "pause.battery": "the computer runs on battery",
@@ -1342,8 +1358,6 @@ export const en = {
   "critic.serverAfter": ", llama.cpp, LM Studio)",
   "background.gentle":
     "Gentle: low priority, half the processor, waits while importing, analyzing or on battery",
-  "background.whenIdle":
-    "When idle: full speed after a few minutes without using Picturesque",
   "background.full": "Full speed",
   "background.enable": "Critique photos in the background",
   "background.hint":

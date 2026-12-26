@@ -2,6 +2,7 @@
 //! live in `picturesque-infra` (ADR-0003).
 
 pub mod catalog;
+pub mod computer;
 pub mod critic;
 pub mod events;
 pub mod fs;
@@ -13,7 +14,6 @@ pub mod models;
 pub mod people;
 pub mod pipeline;
 pub mod pixels;
-pub mod power;
 pub mod projects;
 pub mod settings;
 pub mod sidecars;

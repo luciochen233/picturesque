@@ -4,6 +4,7 @@ import type { AutoPickSettings } from "./AutoPickSettings";
 import type { CriticSettings } from "./CriticSettings";
 import type { DeleteAfterCopy } from "./DeleteAfterCopy";
 import type { DeleteAfterImport } from "./DeleteAfterImport";
+import type { IdleSettings } from "./IdleSettings";
 import type { ImportSettings } from "./ImportSettings";
 import type { LabelSettings } from "./LabelSettings";
 import type { OnboardingSettings } from "./OnboardingSettings";
@@ -58,6 +59,10 @@ taste: TasteSettings,
  * Photo critiques from a local vision-language model.
  */
 critic: CriticSettings, 
+/**
+ * Which background work waits until nobody uses the computer.
+ */
+idle: IdleSettings, 
 /**
  * What the user has already been shown.
  */

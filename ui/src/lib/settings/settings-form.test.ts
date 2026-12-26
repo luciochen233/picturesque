@@ -45,6 +45,7 @@ const SAVED: Settings = {
     score_weight: 0.25,
     potential_weight: 0.15,
   },
+  idle: { minutes: 15, critic: true, analysis: false },
   onboarding: { tour_done: false },
   open_folder: null,
   recent_folders: [],
@@ -138,6 +139,14 @@ describe("SettingsForm", () => {
       "AI provider",
       (f) => (f.provider = "cpu"),
       { ai: { provider: "cpu", pose: true } },
+    ],
+    [
+      "the wait for an idle computer",
+      (f) => {
+        f.idle.analysis = true;
+        f.idle.minutes = 30;
+      },
+      { idle: { minutes: 30, critic: true, analysis: true } },
     ],
     [
       "taste weight",
@@ -266,5 +275,24 @@ describe("SettingsForm", () => {
         background: true,
       });
     });
+  });
+});
+
+describe("SettingsForm idle minutes", () => {
+  it.each<[number | null, boolean]>([
+    [15, true],
+    [240, true],
+    [0, false],
+    [241, false],
+    [2.5, false],
+    [null, false],
+  ])("%j can be saved: %j", (minutes, valid) => {
+    const f = new SettingsForm();
+    f.load(SAVED);
+    f.idle.minutes = minutes;
+    expect(f.valid).toBe(valid);
+    // Nothing waits, so the number does not matter.
+    f.idle.critic = false;
+    expect(f.valid).toBe(true);
   });
 });

@@ -20,6 +20,7 @@
   } from "../api";
   import { SettingsForm } from "./settings-form.svelte";
   import AiFields from "./AiFields.svelte";
+  import IdleFields from "./IdleFields.svelte";
   import FileFields from "./FileFields.svelte";
   import LibraryFields from "./LibraryFields.svelte";
   import SeriesFields from "./SeriesFields.svelte";
@@ -235,6 +236,13 @@
       unsaved={form.criticChanged}
     />
   </div>
+
+  <IdleFields
+    bind:minutes={form.idle.minutes}
+    bind:critic={form.idle.critic}
+    bind:analysis={form.idle.analysis}
+    valid={form.idleValid}
+  />
 
   <div class="actions">
     <button

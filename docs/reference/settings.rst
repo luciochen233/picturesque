@@ -208,10 +208,9 @@ Photo critiques from a local vision-language model
    styles that run. Needs ``enabled`` (:ref:`features-ai-critique-background`).
    ``styles``: what runs for which photos, see below.
    ``intensity``: ``gentle`` (low priority and half the processor threads;
-   waits during imports and analysis and on battery, Linux only for now),
-   ``when_idle`` (full speed, only after three minutes without using the
-   app) or ``full`` (full speed whenever on). Changing it restarts the
-   built-in helper. ``score_weight``: the share of the critique score in the
+   waits during imports and analysis and on battery) or ``full`` (full
+   speed). Changing it restarts the built-in helper. ``when_idle``, from
+   earlier versions, reads as ``full``; see :ref:`reference-settings-idle`. ``score_weight``: the share of the critique score in the
    aesthetic score, 0–1, shown as a percentage in Settings
    (:ref:`features-ai-critique-score`). Critique scores count only while
    ``enabled`` is true. ``potential_weight``: for RAW originals, how far
@@ -264,6 +263,21 @@ groups of 20 conditions:
        not looked at yet do not match
    * - ``project``
      - ``id``
+
+.. _reference-settings-idle:
+
+``idle``
+--------
+
+Which background work waits until nobody uses the computer
+(:ref:`features-background-idle`). In the app: **Settings → Background
+work**.
+
+:Type: object with ``minutes``, ``critic`` and ``analysis``
+:Default: ``{ "minutes": 15, "critic": true, "analysis": false }``
+:Values: ``minutes``: how long keyboard, mouse and trackpad must rest, 1 to
+   240. ``critic``: the background critic waits. ``analysis``: the analysis
+   of new photos waits.
 
 .. _reference-settings-import:
 
@@ -381,6 +395,7 @@ API
                     "intensity": "gentle",
                     "score_weight": 0.25,
                     "potential_weight": 0.15 },
+        "idle": { "minutes": 15, "critic": true, "analysis": false },
         "onboarding": { "tour_done": false },
         "open_folder": null, "recent_folders": [],
         "labels": { "pick": "green", "auto_pick": "yellow" },

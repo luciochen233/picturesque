@@ -536,9 +536,10 @@ sets how hard it works:
   are being imported or analyzed, and while the computer runs on battery.
   Battery is detected on Linux, macOS and Windows; where the power source
   cannot be read, it counts as mains.
-- **When idle**: full speed, but only after three minutes without using
-  the app.
-- **Full**: full speed whenever critiques are on.
+- **Full**: full speed.
+
+At either intensity it waits, by default, until nobody uses the computer
+(:ref:`features-background-idle`).
 
 Changing the intensity restarts the built-in helper; the model reloads in
 a second or two. A critique you ask for in the loupe interrupts the

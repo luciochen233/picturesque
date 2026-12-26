@@ -26,15 +26,11 @@
 
   const INTENSITIES: {
     id: CriticIntensity;
-    label: "background.gentle" | "background.whenIdle" | "background.full";
+    label: "background.gentle" | "background.full";
   }[] = [
     {
       id: "gentle",
       label: "background.gentle",
-    },
-    {
-      id: "when_idle",
-      label: "background.whenIdle",
     },
     { id: "full", label: "background.full" },
   ];

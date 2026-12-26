@@ -4,4 +4,4 @@
  * How hard the background critic may use the computer
  * (`docs/features/ai.rst`).
  */
-export type CriticIntensity = "gentle" | "when_idle" | "full";
+export type CriticIntensity = "gentle" | "full";

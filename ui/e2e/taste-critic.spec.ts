@@ -19,6 +19,7 @@ type Settings = {
     score_weight: number;
     potential_weight: number;
   };
+  idle: { minutes: number; critic: boolean; analysis: boolean };
 };
 
 /** Without `styles`, the main style alone is set to run, for every photo. */
@@ -265,7 +266,11 @@ test("sets up the background critic without starting it", async ({
   await expect(page.getByTestId("critic-main-waits")).toBeVisible();
   await page.getByTestId("critic-run-beginner").check();
   await expect(page.getByTestId("critic-main-waits")).toHaveCount(0);
-  await page.getByTestId("critic-intensity").selectOption("when_idle");
+  await page.getByTestId("critic-intensity").selectOption("full");
+  await page.getByTestId("idle-minutes").fill("0");
+  await expect(page.getByTestId("idle-minutes-error")).toBeVisible();
+  await page.getByTestId("idle-minutes").fill("20");
+  await expect(page.getByTestId("idle-minutes-error")).toHaveCount(0);
   await page.getByTestId("critic-score-weight").fill("");
   await expect(page.getByTestId("critic-score-weight-error")).toHaveText(
     "Enter a percentage from 0 to 100.",
@@ -281,7 +286,8 @@ test("sets up the background critic without starting it", async ({
   await expect(page.getByTestId("save-settings")).toBeDisabled();
   const settings = await call<Settings>(request, "get_settings", null);
   expect(settings.critic.background).toBe(true);
-  expect(settings.critic.intensity).toBe("when_idle");
+  expect(settings.critic.intensity).toBe("full");
+  expect(settings.idle).toEqual({ minutes: 20, critic: true, analysis: false });
   expect(settings.critic.preset).toBe("beginner");
   expect(
     settings.critic.styles.filter((s) => s.run).map((s) => s.style),
@@ -447,6 +453,7 @@ test("shows the critique pill and keeps a critique after closing the loupe", asy
         background: true,
         intensity: "full",
       },
+      idle: { minutes: 15, critic: false, analysis: false },
     });
     await page.goto("/");
     await expect(page.getByTestId("critique-ring")).toBeVisible();

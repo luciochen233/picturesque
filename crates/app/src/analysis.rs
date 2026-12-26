@@ -9,17 +9,18 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use picturesque_core::photo::{PairView, Photo, PhotoId};
 use picturesque_core::pixels::RgbImage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::background::PauseReason;
+use crate::background::{IdleGate, LOOK_AGAIN, PauseReason};
 use crate::ports::catalog::{AnalyzerId, CatalogError, PhotoCatalog};
 use crate::ports::events::{AppEvent, EventSink};
 use crate::ports::pixels::PixelLoader;
+use crate::ports::settings::SettingsStore;
 use crate::thumbnails::{ImageSize, ThumbnailService};
 
 pub mod clip;
@@ -132,6 +133,8 @@ struct Queue {
     in_progress: Vec<PhotoId>,
     /// Set when there may be new work.
     wake: bool,
+    /// Counts the calls that make waiting workers look again at once.
+    looks: u64,
     busy: usize,
     /// Why analysis waits; it tries again after `PAUSE_RETRY`.
     paused: Option<PauseReason>,
@@ -149,6 +152,8 @@ pub struct AnalysisService {
     pixels: Arc<dyn PixelLoader>,
     analyzers: Vec<Arc<dyn Analyzer>>,
     events: Arc<dyn EventSink>,
+    /// Decides when it may run, if it waits for an idle computer.
+    idle: OnceLock<(Arc<IdleGate>, Arc<dyn SettingsStore>)>,
     queue: Mutex<Queue>,
     signal: Condvar,
     started: AtomicBool,
@@ -178,10 +183,12 @@ impl AnalysisService {
             pixels,
             analyzers,
             events,
+            idle: OnceLock::new(),
             queue: Mutex::new(Queue {
                 priority: VecDeque::new(),
                 in_progress: Vec::new(),
                 wake: true,
+                looks: 0,
                 busy: 0,
                 paused: None,
                 stopped: false,
@@ -189,6 +196,27 @@ impl AnalysisService {
             signal: Condvar::new(),
             started: AtomicBool::new(false),
         }
+    }
+
+    /// Lets it wait until nobody uses the computer, when the settings say
+    /// so.
+    pub fn wait_for_idle(&self, gate: Arc<IdleGate>, settings: Arc<dyn SettingsStore>) {
+        let _ = self.idle.set((gate, settings));
+    }
+
+    /// Why the workers must wait before the next photo; `None` also when
+    /// there is none.
+    fn waits(&self) -> Option<PauseReason> {
+        let (gate, settings) = self.idle.get()?;
+        let settings = settings.load_settings().ok()?.idle;
+        if !settings.analysis {
+            return None;
+        }
+        // Other workers are at it.
+        let started = self.queue.lock().expect("queue lock").busy > 0;
+        let reason = gate.waits(settings, started)?;
+        let pending = self.catalog.pending_analysis(&self.ids(), 1).ok()?;
+        (!pending.is_empty()).then_some(reason)
     }
 
     /// The analyzers that can run now.
@@ -305,6 +333,19 @@ impl AnalysisService {
             if self.queue.lock().expect("queue lock").stopped {
                 return;
             }
+            if let Some(reason) = self.waits() {
+                self.pause(reason);
+                let q = self.queue.lock().expect("queue lock");
+                let looked = q.looks;
+                // `wake` stays set: every worker looks for photos then.
+                drop(
+                    self.signal
+                        .wait_timeout_while(q, LOOK_AGAIN, |q| q.looks == looked && !q.stopped)
+                        .expect("queue lock"),
+                );
+                continue;
+            }
+            self.resume();
             match self.next() {
                 Some(id) => {
                     let result = self.process(id);
@@ -346,6 +387,35 @@ impl AnalysisService {
                     }
                 }
             }
+        }
+    }
+
+    /// Forgets that it waited for something that passed, and reports it.
+    fn resume(&self) {
+        let mut q = self.queue.lock().expect("queue lock");
+        if q.paused.take_if(|reason| reason.passes()).is_some() {
+            drop(q);
+            self.report();
+        }
+    }
+
+    /// Lets waiting workers look again now whether they may run (the
+    /// settings changed).
+    pub fn look_again(&self) {
+        let mut q = self.queue.lock().expect("queue lock");
+        q.looks += 1;
+        q.wake = true;
+        self.signal.notify_all();
+    }
+
+    /// Records why it waits, and reports it if that is new.
+    fn pause(&self, reason: PauseReason) {
+        let mut q = self.queue.lock().expect("queue lock");
+        let before = q.paused.replace(reason);
+        let new = before != q.paused;
+        drop(q);
+        if new {
+            self.report();
         }
     }
 

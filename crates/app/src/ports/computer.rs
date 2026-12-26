@@ -1,0 +1,24 @@
+//! What the computer and its user are doing, so that background work can
+//! wait until it disturbs nobody (`background`).
+
+use std::time::Duration;
+
+pub trait Computer: Send + Sync {
+    /// `true` only when known to run on battery.
+    fn on_battery(&self) -> bool;
+
+    /// How long nobody has touched keyboard, mouse or trackpad, in any
+    /// app; `None` where it is not known.
+    fn idle_for(&self) -> Option<Duration>;
+
+    /// Whether an app keeps the screen on: a film, a call, a presentation.
+    fn screen_in_use(&self) -> bool;
+
+    /// How busy the processor was over the last minute: 0 when idle, 1 when
+    /// every core had work. `None` where it is not known.
+    fn load(&self) -> Option<f32>;
+
+    /// Bytes of memory programs can still take; `None` where it is not
+    /// known.
+    fn free_memory(&self) -> Option<u64>;
+}

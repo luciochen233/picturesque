@@ -15,9 +15,10 @@
 //!
 //! How hard it works is a setting (`critic.intensity`): *gentle* runs the
 //! model at low priority on half the processor and waits while photos are
-//! imported or analyzed, and on battery power; *when idle* waits until the
-//! app has not been used for a few minutes; *full* does neither. A critique
-//! the user asks for interrupts it (`CritiqueService::critique`).
+//! imported or analyzed, and on battery power; *full* does neither. By
+//! default it also waits until nobody uses the computer (`crate::background`),
+//! at either intensity. A critique the user asks for interrupts it
+//! (`CritiqueService::critique`).
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,26 +29,21 @@ use picturesque_core::photo::PhotoId;
 
 use super::{CritiqueError, CritiqueService};
 use crate::analysis::AnalysisService;
-use crate::background::PauseReason;
+use crate::background::{IdleGate, LOOK_AGAIN, PauseReason};
 use crate::pipeline::ImportPipeline;
 use crate::ports::catalog::{CatalogError, PhotoCatalog};
 use crate::ports::critic::CriticError;
 use crate::ports::events::EventSink;
-use crate::ports::power::PowerSource;
 use crate::ports::settings::SettingsStore;
 use crate::series::SeriesService;
-use crate::settings::{CriticIntensity, CriticPreset, CriticSettings};
+use crate::settings::{CriticIntensity, CriticPreset, CriticSettings, Settings};
 
 mod plan;
 mod status;
 pub use plan::throttle;
 use plan::{Pair, Plan};
-pub use status::{Activity, BackgroundCritiqueStatus, StyleProgress};
+pub use status::{BackgroundCritiqueStatus, StyleProgress};
 
-/// How long the app must go unused before *when idle* starts.
-pub const IDLE_AFTER: Duration = Duration::from_secs(3 * 60);
-/// How long the worker waits before looking again when it cannot work.
-const RECHECK: Duration = Duration::from_secs(30);
 /// Critiques the time estimate averages over.
 const RECENT: usize = 20;
 /// How long it waits after a critique failed.
@@ -81,8 +77,7 @@ pub struct BackgroundDeps {
     pub series: Arc<SeriesService>,
     pub analysis: Arc<AnalysisService>,
     pub pipeline: Arc<ImportPipeline>,
-    pub power: Arc<dyn PowerSource>,
-    pub activity: Arc<Activity>,
+    pub idle: Arc<IdleGate>,
     pub events: Arc<dyn EventSink>,
 }
 
@@ -105,6 +100,9 @@ struct State {
     recent: VecDeque<f32>,
     running: bool,
     paused: Option<PauseReason>,
+    /// It critiques one photo after another, so the processor is busy with
+    /// that.
+    started: bool,
     /// The counts last sent to the UI.
     reported: Vec<StyleProgress>,
     wake: bool,
@@ -168,32 +166,35 @@ impl BackgroundCritic {
         self.deps.critiques.interrupt_background();
     }
 
-    fn critic_settings(&self) -> Result<CriticSettings, CatalogError> {
-        Ok(self.deps.settings.load_settings()?.critic)
+    fn settings(&self) -> Result<Settings, CatalogError> {
+        self.deps.settings.load_settings()
     }
 
     /// Why it cannot work now, or `None`.
-    fn pause_reason(&self, settings: &CriticSettings) -> Result<Option<PauseReason>, CatalogError> {
+    fn pause_reason(&self, settings: &Settings) -> Result<Option<PauseReason>, CatalogError> {
         let status = self.deps.critiques.status()?;
         if let Some(problem) = status.problem {
             return Ok(Some(PauseReason::problem(problem)));
         }
-        Ok(match settings.intensity {
-            CriticIntensity::Gentle => {
-                if self.deps.pipeline.status().queued > 0 {
-                    Some(PauseReason::Import)
-                } else if self.deps.analysis.status().running {
-                    Some(PauseReason::Analysis)
-                } else if self.deps.power.on_battery() {
-                    Some(PauseReason::Battery)
-                } else {
-                    None
-                }
+        let when_idle = settings.idle.critic;
+        if when_idle || settings.critic.intensity == CriticIntensity::Gentle {
+            if self.deps.pipeline.status().queued > 0 {
+                return Ok(Some(PauseReason::Import));
             }
-            CriticIntensity::WhenIdle => (self.deps.activity.idle_for() < IDLE_AFTER)
-                .then(|| PauseReason::problem("the app is in use")),
-            CriticIntensity::Full => None,
-        })
+            let analysis = self.deps.analysis.status();
+            // It goes first when both waited for the same thing.
+            if analysis.running || analysis.paused.is_some_and(|reason| reason.passes()) {
+                return Ok(Some(PauseReason::Analysis));
+            }
+            if self.deps.idle.computer().on_battery() {
+                return Ok(Some(PauseReason::Battery));
+            }
+        }
+        if !when_idle {
+            return Ok(None);
+        }
+        let started = self.state.lock().expect("background lock").started;
+        Ok(self.deps.idle.waits(settings.idle, started))
     }
 
     fn plan(&self, settings: &CriticSettings) -> Result<Plan, CatalogError> {
@@ -205,9 +206,16 @@ impl BackgroundCritic {
         )
     }
 
+    /// Whether something is left that did not fail.
+    fn has_work(&self, plan: &Plan) -> bool {
+        let state = self.state.lock().expect("background lock");
+        plan.next(&mut Vec::new(), &state.failed).is_some()
+    }
+
     /// Does one thing: critiques the next photo, or says why it does not.
     pub fn step(&self) -> Result<Step, CatalogError> {
-        let settings = self.critic_settings()?;
+        let all = self.settings()?;
+        let settings = all.critic.clone();
         {
             // Any change of settings gives what failed another try.
             let mut state = self.state.lock().expect("background lock");
@@ -218,15 +226,23 @@ impl BackgroundCritic {
             }
         }
         if !settings.enabled || !settings.background {
-            self.set_paused(None);
+            if self.set_paused(None) {
+                self.report();
+            }
             return Ok(Step::Off);
         }
-        if let Some(reason) = self.pause_reason(&settings)? {
-            self.set_paused(Some(reason.clone()));
+        let reason = self.pause_reason(&all)?;
+        let mut plan = self.plan(&settings)?;
+        // With nothing left there is nothing to wait for.
+        if let Some(reason) = reason
+            && (!reason.passes() || self.has_work(&plan))
+        {
+            if self.set_paused(Some(reason.clone())) {
+                self.report_plan(&settings, &plan);
+            }
             return Ok(Step::Paused(reason));
         }
         let cleared = self.clear_paused();
-        let mut plan = self.plan(&settings)?;
         let (next, reported) = {
             let mut guard = self.state.lock().expect("background lock");
             let state = &mut *guard;
@@ -236,6 +252,7 @@ impl BackgroundCritic {
             )
         };
         let Some(pair) = next else {
+            self.state.lock().expect("background lock").started = false;
             // A decision or a series changed what the rules match.
             if cleared || !reported {
                 self.report_plan(&settings, &plan);
@@ -250,6 +267,7 @@ impl BackgroundCritic {
                 return Ok(Step::Off);
             }
             state.running = true;
+            state.started = true;
         }
         self.report_plan(&settings, &plan);
         let start = Instant::now();
@@ -299,7 +317,7 @@ impl BackgroundCritic {
                 self.deps.series.notify();
             }
         }
-        if self.critic_settings().is_ok_and(|now| now == settings) {
+        if self.settings().is_ok_and(|now| now.critic == settings) {
             self.report_plan(&settings, &plan);
         } else {
             // Changed (or turned off) meanwhile.
@@ -325,7 +343,7 @@ impl BackgroundCritic {
                 Ok(Step::Failed(..)) => AFTER_FAILURE,
                 // Let the user's critique take the critic first.
                 Ok(Step::Yielded(..)) => YIELD_FOR,
-                Ok(Step::Off | Step::Paused(_) | Step::Finished) | Err(_) => RECHECK,
+                Ok(Step::Off | Step::Paused(_) | Step::Finished) | Err(_) => LOOK_AGAIN,
             };
             let mut state = self.state.lock().expect("background lock");
             if state.stopped {

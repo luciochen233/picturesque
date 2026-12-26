@@ -194,9 +194,9 @@ pub enum CriticIntensity {
     /// analyzing, and on battery power.
     #[default]
     Gentle,
-    /// Full speed, but only after a few minutes without using the app.
-    WhenIdle,
-    /// Full speed whenever enabled.
+    /// Full speed. `when_idle` was full speed after a few minutes without
+    /// using the app, which `IdleSettings` does now.
+    #[serde(alias = "when_idle")]
     Full,
 }
 

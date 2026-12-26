@@ -4,4 +4,4 @@
  * Why analysis or the background critic waits. The UI words it in the
  * user's language; [`fmt::Display`] is English, for logs and tests.
  */
-export type PauseReason = { "kind": "import" } | { "kind": "analysis" } | { "kind": "battery" } | { "kind": "cache_full" } | { "kind": "catalog_full" } | { "kind": "problem", message: string, };
+export type PauseReason = { "kind": "in_use", minutes: number, } | { "kind": "screen_in_use" } | { "kind": "busy" } | { "kind": "import" } | { "kind": "analysis" } | { "kind": "battery" } | { "kind": "cache_full" } | { "kind": "catalog_full" } | { "kind": "problem", message: string, };

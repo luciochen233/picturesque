@@ -40,6 +40,7 @@ const SETTINGS: Settings = {
     score_weight: 0.25,
     potential_weight: 0.15,
   },
+  idle: { minutes: 15, critic: true, analysis: false },
   onboarding: { tour_done: false },
   open_folder: null,
   recent_folders: [],

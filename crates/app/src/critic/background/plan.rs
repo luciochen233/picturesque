@@ -40,7 +40,7 @@ pub fn throttle(intensity: CriticIntensity) -> Throttle {
                     .div_ceil(2),
             ),
         },
-        CriticIntensity::WhenIdle | CriticIntensity::Full => Throttle {
+        CriticIntensity::Full => Throttle {
             low_priority: false,
             threads: None,
         },

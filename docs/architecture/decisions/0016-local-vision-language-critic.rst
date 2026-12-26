@@ -176,7 +176,8 @@ The app can critique the whole library in the background (:issue:`228`,
 - **Intensity levels.** ``gentle`` (default: low operating-system priority,
   half the processor threads, waits during imports, analysis and on battery),
   ``when_idle`` (full speed after three minutes without using the app) and
-  ``full``.
+  ``full``. :doc:`ADR-0026 <0026-background-work-and-the-idle-computer>`
+  replaced ``when_idle`` by a setting that applies to both others.
 - **User critiques interrupt it.** A critique asked for in the loupe
   interrupts the background one, which is retried later. Servers cannot be
   interrupted, so the background critique finishes first there.

@@ -109,8 +109,8 @@ pub struct AppContext {
     pub watcher: Arc<dyn crate::ports::watcher::FolderWatcher>,
     /// The vision-language model server for critiques (ADR-0016).
     pub critic: Arc<dyn crate::ports::critic::Critic>,
-    /// Whether the computer runs on battery (the background critic waits).
-    pub power: Arc<dyn crate::ports::power::PowerSource>,
+    /// What the computer is doing (background work waits for it).
+    pub computer: Arc<dyn crate::ports::computer::Computer>,
 }
 
 impl fmt::Debug for AppContext {
@@ -162,7 +162,7 @@ pub struct Api {
     ai: AiService,
     critic: Arc<crate::critic::CritiqueService>,
     background_critic: Arc<crate::critic::background::BackgroundCritic>,
-    activity: Arc<crate::critic::background::Activity>,
+    idle: Arc<crate::background::IdleGate>,
     models: Arc<ModelService>,
     embeddings: Arc<EmbeddingIndex>,
     search: Arc<TextSearch>,
@@ -298,12 +298,6 @@ impl Api {
     #[cfg(test)]
     pub(crate) fn critique_service(&self) -> &crate::critic::CritiqueService {
         &self.critic
-    }
-
-    /// When the user was last active (tests).
-    #[cfg(test)]
-    pub(crate) fn activity(&self) -> &crate::critic::background::Activity {
-        &self.activity
     }
 
     /// Recomputes series now (tests and tools).

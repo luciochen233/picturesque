@@ -14,7 +14,7 @@ use crate::critic::DEFAULT_RUBRIC;
 use crate::critic::prompt::rubric_key;
 use crate::critic::stored_as;
 use crate::ports::catalog::PhotoCatalog;
-use crate::settings::{CriticEngine, CriticPreset, Settings};
+use crate::settings::{CriticEngine, CriticPreset, IdleSettings, Settings};
 use crate::testing::{FakeMetadata, MemFs, TestWorld, fake_hash};
 
 pub(super) const REPLY: &str = r#"{"rating": 6, "summary": "Fine."}"#;
@@ -39,6 +39,10 @@ pub(in crate::critic) fn setup(
                 background: true,
                 backend: CriticEngine::Server,
                 intensity,
+                ..Default::default()
+            },
+            idle: IdleSettings {
+                critic: false,
                 ..Default::default()
             },
             // Time groups end after 30 seconds, as series did.
@@ -177,7 +181,7 @@ fn redoes_stale_critiques_only_after_photos_without_one() {
 #[test]
 fn gentle_waits_on_battery_and_full_does_not() {
     let (world, api, _ids) = setup(&[0], CriticIntensity::Gentle);
-    world.power.0.store(true, Ordering::Relaxed);
+    world.computer.battery.store(true, Ordering::Relaxed);
     let step = api.background_critic().step().unwrap();
     assert_eq!(step, Step::Paused(PauseReason::Battery));
     let status = api.background_critic().status().unwrap();
@@ -191,23 +195,51 @@ fn gentle_waits_on_battery_and_full_does_not() {
     ));
     // On mains again, gentle works.
     set_critic(&api, critic_json(true, true, "gentle", Value::Null));
-    world.power.0.store(false, Ordering::Relaxed);
+    world.computer.battery.store(false, Ordering::Relaxed);
     assert_eq!(api.background_critic().step().unwrap(), Step::Finished);
 }
 
+fn wait_for_idle(api: &Api) {
+    api.call(
+        "update_settings",
+        json!({ "idle": { "minutes": 15, "critic": true, "analysis": false } }),
+    )
+    .unwrap();
+}
+
 #[test]
-fn when_idle_waits_for_the_app_to_rest() {
-    let (_world, api, ids) = setup(&[0], CriticIntensity::WhenIdle);
-    assert!(matches!(
-        api.background_critic().step().unwrap(),
-        Step::Paused(_)
-    ));
-    api.activity()
-        .since(Instant::now() - IDLE_AFTER - Duration::from_secs(1));
-    assert_eq!(
-        api.background_critic().step().unwrap(),
-        Step::Critiqued(ids[0], CriticPreset::Professional)
-    );
+fn waits_until_nobody_uses_the_computer() {
+    let (world, api, ids) = setup(&[0, 1000, 2000], CriticIntensity::Full);
+    wait_for_idle(&api);
+    let used = |minutes: u64| {
+        *world.computer.idle.lock().unwrap() = Some(Duration::from_secs(minutes * 60));
+    };
+    let step = || api.background_critic().step().unwrap();
+    let critiqued = |id| Step::Critiqued(id, CriticPreset::Professional);
+    let in_use = Step::Paused(PauseReason::InUse { minutes: 15 });
+
+    used(0);
+    assert_eq!(step(), in_use);
+    used(15);
+    *world.computer.load.lock().unwrap() = 0.9;
+    assert_eq!(step(), Step::Paused(PauseReason::Busy));
+    *world.computer.load.lock().unwrap() = 0.1;
+    assert_eq!(step(), critiqued(ids[2]));
+    // Its own work keeps the processor busy.
+    *world.computer.load.lock().unwrap() = 0.9;
+    assert_eq!(step(), critiqued(ids[1]));
+    // The user is back.
+    used(0);
+    assert_eq!(step(), in_use);
+    let status = api.background_critic().status().unwrap();
+    assert_eq!((status.critiqued, status.missing), (2, 1));
+    used(15);
+    *world.computer.load.lock().unwrap() = 0.1;
+    assert_eq!(step(), critiqued(ids[0]));
+    // Nothing is left to wait for.
+    used(0);
+    assert_eq!(step(), Step::Finished);
+    assert_eq!(api.background_critic().status().unwrap().paused, None);
 }
 
 #[test]

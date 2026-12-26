@@ -1574,16 +1574,43 @@ pub struct TestWorld {
     pub pipeline: Arc<MemoryPipelineStore>,
     pub watcher: Arc<FakeWatcher>,
     pub critic: Arc<FakeCritic>,
-    pub power: Arc<FakePower>,
+    pub computer: Arc<FakeComputer>,
 }
 
-/// Mains or battery power, as a test sets it.
+/// A computer in the state a test sets; by default on mains, with nobody
+/// near it for a day and nothing else to do.
 #[derive(Debug, Default)]
-pub struct FakePower(pub std::sync::atomic::AtomicBool);
+pub struct FakeComputer {
+    pub battery: std::sync::atomic::AtomicBool,
+    /// How long ago it was used; `None` means a day.
+    pub idle: Mutex<Option<std::time::Duration>>,
+    pub screen_in_use: std::sync::atomic::AtomicBool,
+    pub load: Mutex<f32>,
+    /// Free memory in bytes; `None` means plenty.
+    pub memory: Mutex<Option<u64>>,
+}
 
-impl crate::ports::power::PowerSource for FakePower {
+impl crate::ports::computer::Computer for FakeComputer {
     fn on_battery(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::Relaxed)
+        self.battery.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn idle_for(&self) -> Option<std::time::Duration> {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        Some(self.idle.lock().unwrap().unwrap_or(day))
+    }
+
+    fn screen_in_use(&self) -> bool {
+        self.screen_in_use
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn load(&self) -> Option<f32> {
+        Some(*self.load.lock().unwrap())
+    }
+
+    fn free_memory(&self) -> Option<u64> {
+        Some(self.memory.lock().unwrap().unwrap_or(1 << 40))
     }
 }
 
@@ -1740,7 +1767,7 @@ impl TestWorld {
             pipeline: Arc::default(),
             watcher: Arc::default(),
             critic: Arc::default(),
-            power: Arc::default(),
+            computer: Arc::default(),
         }
     }
 
@@ -1782,7 +1809,7 @@ impl TestWorld {
             pipeline_store: self.pipeline.clone(),
             watcher: self.watcher.clone(),
             critic: self.critic.clone(),
-            power: self.power.clone(),
+            computer: self.computer.clone(),
         }
     }
 }

@@ -35,7 +35,9 @@ impl Api {
                     || update.auto_pick.is_some()
                     || update.taste.is_some()
                     || update.critic.is_some();
-                let critic_changed = update.critic.is_some() || update.ai.is_some();
+                let critic_changed =
+                    update.critic.is_some() || update.ai.is_some() || update.idle.is_some();
+                let idle_changed = update.idle.is_some();
                 let deletes_now =
                     update.delete_after_import == Some(DeleteAfterImport::Immediately);
                 let settings = self.settings.update(update).map_err(settings_error)?;
@@ -47,6 +49,9 @@ impl Api {
                 }
                 if critic_changed {
                     self.background_critic.wake();
+                }
+                if idle_changed {
+                    self.analysis.look_again();
                 }
                 respond(settings)
             }
@@ -60,7 +65,7 @@ impl Api {
             }
             "report_activity" => {
                 no_args(command, &args)?;
-                self.activity.touch();
+                self.idle.activity().touch();
                 respond(Value::Null)
             }
             "ai_status" => {

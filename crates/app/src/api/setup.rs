@@ -55,6 +55,8 @@ impl Api {
             Arc::clone(&events) as Arc<dyn EventSink>,
         ));
         let _ = events.analysis.set(Arc::clone(&analysis));
+        let idle = Arc::new(crate::background::IdleGate::new(ctx.computer));
+        analysis.wait_for_idle(Arc::clone(&idle), Arc::clone(&ctx.settings_store));
         let series = Arc::new(SeriesService::new(
             Arc::clone(&ctx.catalog),
             Arc::clone(&ctx.settings_store),
@@ -143,7 +145,6 @@ impl Api {
             Arc::clone(&models),
             ctx.critic,
         ));
-        let activity = Arc::new(crate::critic::background::Activity::default());
         let background_critic = Arc::new(crate::critic::background::BackgroundCritic::new(
             crate::critic::background::BackgroundDeps {
                 critiques: Arc::clone(&critic),
@@ -152,15 +153,14 @@ impl Api {
                 series: Arc::clone(&series),
                 analysis: Arc::clone(&analysis),
                 pipeline: Arc::clone(&pipeline),
-                power: ctx.power,
-                activity: Arc::clone(&activity),
+                idle: Arc::clone(&idle),
                 events: Arc::clone(&events) as Arc<dyn EventSink>,
             },
         ));
         Ok(Self {
             critic,
             background_critic,
-            activity,
+            idle,
             originals,
             clear: crate::clear::ClearService::new(
                 Arc::clone(&catalog),
