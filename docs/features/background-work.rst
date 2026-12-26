@@ -35,6 +35,10 @@ was the next time.
   by default, because series, scores and suggestions need it. While both
   wait, the analysis goes first.
 - **Start after**: 1 to 240 minutes without use.
+- **Keep the computer awake until this work is done**: on by default. A Mac
+  that is plugged in then does not go to sleep on its own while such work
+  waits or runs; its screen may turn off. Closing the lid still puts it to
+  sleep. Not available on Linux and Windows.
 
 The pills in the top right corner and the **Activity** tab say what waits
 and why.

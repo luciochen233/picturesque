@@ -45,7 +45,7 @@ const SAVED: Settings = {
     score_weight: 0.25,
     potential_weight: 0.15,
   },
-  idle: { minutes: 15, critic: true, analysis: false },
+  idle: { minutes: 15, critic: true, analysis: false, keep_awake: true },
   onboarding: { tour_done: false },
   open_folder: null,
   recent_folders: [],
@@ -146,7 +146,7 @@ describe("SettingsForm", () => {
         f.idle.analysis = true;
         f.idle.minutes = 30;
       },
-      { idle: { minutes: 30, critic: true, analysis: true } },
+      { idle: { minutes: 30, critic: true, analysis: true, keep_awake: true } },
     ],
     [
       "taste weight",

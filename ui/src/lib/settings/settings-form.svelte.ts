@@ -98,7 +98,8 @@ export class SettingsForm {
     minutes: number | null;
     critic: boolean;
     analysis: boolean;
-  }>({ minutes: 15, critic: true, analysis: false });
+    keep_awake: boolean;
+  }>({ minutes: 15, critic: true, analysis: false, keep_awake: true });
   provider = $state<ProviderChoice>("auto");
   detectPoses = $state(true);
 
@@ -204,6 +205,7 @@ export class SettingsForm {
       !!s &&
       (i.critic !== s.critic ||
         i.analysis !== s.analysis ||
+        i.keep_awake !== s.keep_awake ||
         i.minutes !== s.minutes)
     );
   });

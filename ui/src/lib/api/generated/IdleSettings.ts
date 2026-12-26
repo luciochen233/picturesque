@@ -16,4 +16,9 @@ critic: boolean,
 /**
  * The analysis of new photos waits.
  */
-analysis: boolean, };
+analysis: boolean, 
+/**
+ * Keep the computer from sleeping until work that waits is done, on
+ * mains power.
+ */
+keep_awake: boolean, };

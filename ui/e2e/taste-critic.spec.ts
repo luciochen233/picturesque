@@ -19,7 +19,12 @@ type Settings = {
     score_weight: number;
     potential_weight: number;
   };
-  idle: { minutes: number; critic: boolean; analysis: boolean };
+  idle: {
+    minutes: number;
+    critic: boolean;
+    analysis: boolean;
+    keep_awake: boolean;
+  };
 };
 
 /** Without `styles`, the main style alone is set to run, for every photo. */
@@ -287,7 +292,12 @@ test("sets up the background critic without starting it", async ({
   const settings = await call<Settings>(request, "get_settings", null);
   expect(settings.critic.background).toBe(true);
   expect(settings.critic.intensity).toBe("full");
-  expect(settings.idle).toEqual({ minutes: 20, critic: true, analysis: false });
+  expect(settings.idle).toEqual({
+    minutes: 20,
+    critic: true,
+    analysis: false,
+    keep_awake: true,
+  });
   expect(settings.critic.preset).toBe("beginner");
   expect(
     settings.critic.styles.filter((s) => s.run).map((s) => s.style),
@@ -453,7 +463,7 @@ test("shows the critique pill and keeps a critique after closing the loupe", asy
         background: true,
         intensity: "full",
       },
-      idle: { minutes: 15, critic: false, analysis: false },
+      idle: { minutes: 15, critic: false, analysis: false, keep_awake: true },
     });
     await page.goto("/");
     await expect(page.getByTestId("critique-ring")).toBeVisible();

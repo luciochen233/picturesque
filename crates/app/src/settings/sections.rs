@@ -322,6 +322,9 @@ pub struct IdleSettings {
     pub critic: bool,
     /// The analysis of new photos waits.
     pub analysis: bool,
+    /// Keep the computer from sleeping until work that waits is done, on
+    /// mains power.
+    pub keep_awake: bool,
 }
 
 impl Default for IdleSettings {
@@ -330,6 +333,7 @@ impl Default for IdleSettings {
             minutes: 15,
             critic: true,
             analysis: false,
+            keep_awake: true,
         }
     }
 }

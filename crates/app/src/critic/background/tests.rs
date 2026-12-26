@@ -217,9 +217,13 @@ fn waits_until_nobody_uses_the_computer() {
     let step = || api.background_critic().step().unwrap();
     let critiqued = |id| Step::Critiqued(id, CriticPreset::Professional);
     let in_use = Step::Paused(PauseReason::InUse { minutes: 15 });
+    let awake = || world.computer.awake.load(Ordering::Relaxed);
 
+    assert!(!awake());
     used(0);
     assert_eq!(step(), in_use);
+    // It must not go to sleep before the 15 minutes are over.
+    assert!(awake());
     used(15);
     *world.computer.load.lock().unwrap() = 0.9;
     assert_eq!(step(), Step::Paused(PauseReason::Busy));
@@ -239,6 +243,7 @@ fn waits_until_nobody_uses_the_computer() {
     // Nothing is left to wait for.
     used(0);
     assert_eq!(step(), Step::Finished);
+    assert!(!awake());
     assert_eq!(api.background_critic().status().unwrap().paused, None);
 }
 

@@ -273,11 +273,13 @@ Which background work waits until nobody uses the computer
 (:ref:`features-background-idle`). In the app: **Settings → Background
 work**.
 
-:Type: object with ``minutes``, ``critic`` and ``analysis``
-:Default: ``{ "minutes": 15, "critic": true, "analysis": false }``
+:Type: object with ``minutes``, ``critic``, ``analysis`` and ``keep_awake``
+:Default: ``{ "minutes": 15, "critic": true, "analysis": false,
+   "keep_awake": true }``
 :Values: ``minutes``: how long keyboard, mouse and trackpad must rest, 1 to
    240. ``critic``: the background critic waits. ``analysis``: the analysis
-   of new photos waits.
+   of new photos waits. ``keep_awake``: keep the computer from sleeping
+   while such work waits or runs and it is plugged in (macOS only).
 
 .. _reference-settings-import:
 
@@ -395,7 +397,8 @@ API
                     "intensity": "gentle",
                     "score_weight": 0.25,
                     "potential_weight": 0.15 },
-        "idle": { "minutes": 15, "critic": true, "analysis": false },
+        "idle": { "minutes": 15, "critic": true, "analysis": false,
+                  "keep_awake": true },
         "onboarding": { "tour_done": false },
         "open_folder": null, "recent_folders": [],
         "labels": { "pick": "green", "auto_pick": "yellow" },

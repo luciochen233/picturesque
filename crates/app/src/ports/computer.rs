@@ -21,4 +21,9 @@ pub trait Computer: Send + Sync {
     /// Bytes of memory programs can still take; `None` where it is not
     /// known.
     fn free_memory(&self) -> Option<u64>;
+
+    /// Keeps the computer from going to sleep on its own while it is
+    /// plugged in, until told otherwise; the screen may turn off. Does
+    /// nothing where the system offers no way.
+    fn keep_awake(&self, on: bool);
 }

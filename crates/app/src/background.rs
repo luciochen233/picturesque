@@ -133,6 +133,8 @@ impl Activity {
 pub struct IdleGate {
     computer: Arc<dyn Computer>,
     activity: Activity,
+    /// The work the computer is kept awake for.
+    awake_for: Mutex<Vec<WaitingWork>>,
 }
 
 impl fmt::Debug for IdleGate {
@@ -146,6 +148,7 @@ impl IdleGate {
         Self {
             computer,
             activity: Activity::default(),
+            awake_for: Mutex::default(),
         }
     }
 
@@ -155,6 +158,20 @@ impl IdleGate {
 
     pub fn computer(&self) -> &dyn Computer {
         &*self.computer
+    }
+
+    /// Keeps the computer awake for `work`, or no longer; other work may
+    /// still need it.
+    pub fn keep_awake(&self, work: WaitingWork, on: bool) {
+        let mut works = self.awake_for.lock().expect("awake lock");
+        if works.contains(&work) == on {
+            return;
+        }
+        works.retain(|w| *w != work);
+        if on {
+            works.push(work);
+        }
+        self.computer.keep_awake(!works.is_empty());
     }
 
     /// Whether `needed` more bytes of memory leave enough for other
@@ -198,6 +215,7 @@ mod tests {
         minutes: 15,
         critic: true,
         analysis: true,
+        keep_awake: true,
     };
 
     #[test]
@@ -250,6 +268,21 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_computer_awake_while_any_work_needs_it() {
+        let computer = Arc::new(FakeComputer::default());
+        let gate = IdleGate::new(computer.clone());
+        for (work, on, awake) in [
+            (WaitingWork::Critic, true, true),
+            (WaitingWork::Analysis, true, true),
+            (WaitingWork::Critic, false, true),
+            (WaitingWork::Analysis, false, false),
+        ] {
+            gate.keep_awake(work, on);
+            assert_eq!(computer.awake.load(Ordering::Relaxed), awake, "{work:?}");
+        }
+    }
+
+    #[test]
     fn its_own_load_does_not_stop_it() {
         let computer = Arc::new(FakeComputer::default());
         *computer.load.lock().unwrap() = 1.0;
@@ -276,6 +309,7 @@ mod tests {
             fn free_memory(&self) -> Option<u64> {
                 None
             }
+            fn keep_awake(&self, _on: bool) {}
         }
         let gate = IdleGate::new(Arc::new(Silent));
         assert!(gate.waits(SETTINGS, false).is_some());

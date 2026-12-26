@@ -16,7 +16,7 @@ use picturesque_core::pixels::RgbImage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::background::{IdleGate, LOOK_AGAIN, PauseReason};
+use crate::background::{IdleGate, LOOK_AGAIN, PauseReason, WaitingWork};
 use crate::ports::catalog::{AnalyzerId, CatalogError, PhotoCatalog};
 use crate::ports::events::{AppEvent, EventSink};
 use crate::ports::pixels::PixelLoader;
@@ -214,19 +214,22 @@ impl AnalysisService {
         let (gate, settings) = self.idle.get()?;
         let settings = settings.load_settings().ok()?.idle;
         if !settings.analysis {
+            gate.keep_awake(WaitingWork::Analysis, false);
             return None;
         }
-        let started = {
+        let (run_now, started) = {
             let q = self.queue.lock().expect("queue lock");
-            if q.run_now {
-                return None;
-            }
             // Other workers are at it.
-            q.busy > 0
+            (q.run_now, q.busy > 0)
         };
-        let reason = gate.waits(settings, started)?;
-        let pending = self.catalog.pending_analysis(&self.ids(), 1).ok()?;
-        (!pending.is_empty()).then_some(reason)
+        let reason = (!run_now).then(|| gate.waits(settings, started)).flatten();
+        let left = self
+            .catalog
+            .pending_analysis(&self.ids(), 1)
+            .is_ok_and(|pending| !pending.is_empty());
+        let passes = reason.as_ref().is_none_or(PauseReason::passes);
+        gate.keep_awake(WaitingWork::Analysis, settings.keep_awake && left && passes);
+        reason.filter(|_| left)
     }
 
     /// The analyzers that can run now.
@@ -303,6 +306,9 @@ impl AnalysisService {
 
     /// Stops the background workers after their current photo.
     pub fn stop(&self) {
+        if let Some((gate, _)) = self.idle.get() {
+            gate.keep_awake(WaitingWork::Analysis, false);
+        }
         self.queue.lock().expect("queue lock").stopped = true;
         self.signal.notify_all();
     }

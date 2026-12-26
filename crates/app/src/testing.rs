@@ -1588,6 +1588,8 @@ pub struct FakeComputer {
     pub load: Mutex<f32>,
     /// Free memory in bytes; `None` means plenty.
     pub memory: Mutex<Option<u64>>,
+    /// Whether it is kept awake.
+    pub awake: std::sync::atomic::AtomicBool,
 }
 
 impl crate::ports::computer::Computer for FakeComputer {
@@ -1611,6 +1613,10 @@ impl crate::ports::computer::Computer for FakeComputer {
 
     fn free_memory(&self) -> Option<u64> {
         Some(self.memory.lock().unwrap().unwrap_or(1 << 40))
+    }
+
+    fn keep_awake(&self, on: bool) {
+        self.awake.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

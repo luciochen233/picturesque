@@ -551,7 +551,12 @@ fn analysis_waits_for_an_idle_computer_only_when_set_to() {
     let mut settings = world.settings.load_settings().unwrap();
     settings.idle.analysis = true;
     world.settings.save_settings(&settings).unwrap();
+    let awake = || {
+        let awake = &world.computer.awake;
+        awake.load(std::sync::atomic::Ordering::Relaxed)
+    };
     let reason = analysis.waits().unwrap();
+    assert!(awake());
     assert_eq!(reason, PauseReason::InUse { minutes: 15 });
     analysis.pause(reason.clone());
     assert_eq!(analysis.status().paused, Some(reason));
@@ -569,4 +574,5 @@ fn analysis_waits_for_an_idle_computer_only_when_set_to() {
     assert_eq!(analysis.run_until_idle(), 1);
     *world.computer.idle.lock().unwrap() = Some(Duration::ZERO);
     assert_eq!(analysis.waits(), None);
+    assert!(!awake());
 }

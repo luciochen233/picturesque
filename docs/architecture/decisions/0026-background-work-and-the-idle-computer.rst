@@ -38,6 +38,12 @@ before the start: afterwards it is the work's own. Workers ask again before
 each photo and every 30 seconds while they wait, so work stops with the
 photo at hand when the user comes back.
 
+**The computer stays awake for it**, on mains power, from the moment work
+waits: most Macs would otherwise sleep before the 15 minutes are over. The
+adapter runs ``caffeinate -s -w <pid>``, which ends with the app even if
+that crashes. Work that waits for something the user must do (a full disk, a
+missing model, mains power) does not keep it awake.
+
 **One kind of model in memory at a time.** Models of the analysis and the
 search leave memory a minute after their last use, and at once when the
 critic starts. The critic starts only when the computer has the memory its

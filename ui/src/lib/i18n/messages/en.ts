@@ -142,6 +142,9 @@ export const en = {
   "settings.idle.invalid": "Enter a whole number of minutes from 1 to {max}.",
   "settings.idle.hint":
     "It also waits while the computer runs on battery, an app keeps the screen on (a film, a call) or other programs are busy. When you come back, it finishes the photo it is on and stops.",
+  "settings.idle.awake": "Keep the computer awake until this work is done",
+  "settings.idle.awakeHint":
+    "Only while it is plugged in. The screen may still turn off.",
   "settings.critic": "AI critic",
   "settings.save": "Save",
   "settings.saved": "Saved.",

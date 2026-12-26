@@ -29,7 +29,7 @@ use picturesque_core::photo::PhotoId;
 
 use super::{CritiqueError, CritiqueService};
 use crate::analysis::AnalysisService;
-use crate::background::{IdleGate, LOOK_AGAIN, PauseReason};
+use crate::background::{IdleGate, LOOK_AGAIN, PauseReason, WaitingWork};
 use crate::pipeline::ImportPipeline;
 use crate::ports::catalog::{CatalogError, PhotoCatalog};
 use crate::ports::critic::CriticError;
@@ -173,6 +173,7 @@ impl BackgroundCritic {
     pub fn stop(&self) {
         self.state.lock().expect("background lock").stopped = true;
         self.signal.notify_all();
+        self.deps.idle.keep_awake(WaitingWork::Critic, false);
         // Do not wait for a critique to end.
         self.deps.critiques.interrupt_background();
     }
@@ -228,6 +229,15 @@ impl BackgroundCritic {
         )
     }
 
+    /// Keeps the computer awake while critiques are left that wait for it
+    /// to be idle, or are being written then.
+    fn keep_awake(&self, settings: &Settings, left: bool) {
+        let idle = settings.idle;
+        self.deps
+            .idle
+            .keep_awake(WaitingWork::Critic, left && idle.critic && idle.keep_awake);
+    }
+
     /// Stops working for a while: the model leaves memory.
     fn rest(&self) {
         let started = std::mem::take(&mut self.state.lock().expect("background lock").started);
@@ -257,6 +267,7 @@ impl BackgroundCritic {
         }
         if !settings.enabled || !settings.background {
             self.rest();
+            self.keep_awake(&all, false);
             self.state.lock().expect("background lock").run_now = false;
             if self.set_paused(None) {
                 self.report();
@@ -270,6 +281,7 @@ impl BackgroundCritic {
             && (!reason.passes() || self.has_work(&plan))
         {
             self.rest();
+            self.keep_awake(&all, reason.passes());
             if self.set_paused(Some(reason.clone())) {
                 self.report_plan(&settings, &plan);
             }
@@ -286,6 +298,7 @@ impl BackgroundCritic {
         };
         let Some(pair) = next else {
             self.rest();
+            self.keep_awake(&all, false);
             let ran_now = std::mem::take(&mut self.state.lock().expect("background lock").run_now);
             // A decision or a series changed what the rules match.
             if cleared || ran_now || !reported {
@@ -294,6 +307,7 @@ impl BackgroundCritic {
             return Ok(Step::Finished);
         };
         let Pair { photo, style } = pair;
+        self.keep_awake(&all, true);
         if !self.state.lock().expect("background lock").started {
             self.deps.critiques.make_room();
         }

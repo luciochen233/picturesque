@@ -9,6 +9,8 @@
     critic: boolean;
     /** The analysis of new photos waits. */
     analysis: boolean;
+    /** Keep the computer from sleeping until that work is done. */
+    keepAwake: boolean;
     /** Whether `minutes` can be saved. */
     valid: boolean;
   }
@@ -17,6 +19,7 @@
     minutes = $bindable(),
     critic = $bindable(),
     analysis = $bindable(),
+    keepAwake = $bindable(),
     valid,
   }: Props = $props();
 </script>
@@ -55,6 +58,15 @@
       </p>
     {/if}
     <p class="hint muted">{t("settings.idle.hint")}</p>
+    <label class="inline">
+      <input
+        type="checkbox"
+        bind:checked={keepAwake}
+        data-testid="idle-awake"
+      />
+      {t("settings.idle.awake")}
+    </label>
+    <p class="hint muted">{t("settings.idle.awakeHint")}</p>
   {/if}
 </div>
 

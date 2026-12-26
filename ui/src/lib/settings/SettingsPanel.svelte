@@ -241,6 +241,7 @@
     bind:minutes={form.idle.minutes}
     bind:critic={form.idle.critic}
     bind:analysis={form.idle.analysis}
+    bind:keepAwake={form.idle.keep_awake}
     valid={form.idleValid}
   />
 

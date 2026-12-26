@@ -47,7 +47,7 @@ vi.mock("./lib/api", async (importOriginal) => {
           score_weight: 0.25,
           potential_weight: 0.15,
         },
-        idle: { minutes: 15, critic: true, analysis: false },
+        idle: { minutes: 15, critic: true, analysis: false, keep_awake: true },
         onboarding: { tour_done: false },
         open_folder: null,
         recent_folders: [],
