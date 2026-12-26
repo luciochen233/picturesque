@@ -160,6 +160,38 @@ describe("remapping after the list changed", () => {
     expect(remapIndex(list(1, 2), list(7), 0)).toBeNull();
   });
 
+  it("keeps a place further down than what is loaded", () => {
+    // End was pressed in a timeline of 350 photos, and a refresh came first.
+    const selection = new Selection();
+    selection.click(349);
+    selection.remap(list(1, 2, 3), list(3, 1, 2), 350);
+    expect(selection.focus).toBe(349);
+    expect([...selection.selected]).toEqual([349]);
+    // With fewer photos by then, it is the last one.
+    selection.remap(list(1, 2, 3), list(1, 2, 3), 340);
+    expect(selection.focus).toBe(339);
+    selection.remap(list(1, 2, 3), [], 0);
+    expect(selection.focus).toBeNull();
+  });
+
+  it("stays on a stack when another photo becomes its best", () => {
+    const row = (
+      id: number,
+      leaf_id: number | null,
+      best_in_series = true,
+    ) => ({ id, leaf_id, best_in_series });
+    const before = [row(3, 1), row(6, 4), row(7, null)];
+    expect(remapIndex(before, [row(1, 1), row(6, 4), row(7, null)], 0)).toBe(0);
+    // Under a filter the next best photo is not the best of the series.
+    expect(
+      remapIndex(before, [row(1, 1, false), row(6, 4), row(7, null)], 0),
+    ).toBe(1);
+    expect(remapIndex(before, [row(1, null), row(6, 4)], 2)).toBe(1);
+    // Not stacked, the new best was in the list already.
+    const whole = [row(1, 1), row(2, 1, false), row(3, 1, false)];
+    expect(remapIndex(whole, [row(2, 1, false), row(3, 1)], 0)).toBe(0);
+  });
+
   it("keeps the selection and focus on their photos", () => {
     const selection = new Selection();
     selection.click(1);

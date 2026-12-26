@@ -41,8 +41,10 @@ photo. It is at the same place in each of them:
   :ref:`below <features-compare-classic>`.
 
 The active photo stays the same: **V** in Compare shows the candidate in the
-preview, and **C** there comes back to it. The keys also work in the
-timeline. Without a series or a compared selection there is only the preview.
+preview, and **C** there comes back to it. While series are stacked
+(:ref:`features-library-stacks`), **V** goes back to the stack instead, which
+shows the best photo; **C** comes back to the candidate all the same. The keys
+also work in the timeline. Without a series or a compared selection there is only the preview.
 A photo that the filters hide cannot be shown in the preview.
 
 Side by side

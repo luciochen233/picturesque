@@ -143,13 +143,14 @@ describe("Filters", () => {
     expect(reopened.toQuery()).toEqual({ collapse_series: true });
   });
 
-  it("expands series only while they are stacked", () => {
+  it("shows in full what became of a series shown in full, and only that", () => {
     const f = new Filters(memoryStorage());
-    f.expand([4]);
     f.stacked = true;
+    f.followExpanded([4, 7]);
     expect(f.toQuery()).toEqual({ collapse_series: true });
-    f.expand([7, 4]);
-    f.expand([7]);
+    f.toggleExpanded(4);
+    f.followExpanded([4, 7]);
+    f.followExpanded([8, 9]);
     expect(f.toQuery().expanded_series).toEqual([4, 7]);
   });
 

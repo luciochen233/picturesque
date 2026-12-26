@@ -7,11 +7,14 @@ import {
   within,
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppEvent } from "../api";
 import { FakeLibrary } from "./fake-library";
 import LibraryView from "./LibraryView.svelte";
 
 let library: FakeLibrary;
 const setDecisions = vi.fn();
+/** Sends the library an event of the backend. */
+let emit: (event: AppEvent) => void = () => {};
 vi.mock("../api", async (original) => {
   const never = () => new Promise(() => {});
   const call =
@@ -24,6 +27,7 @@ vi.mock("../api", async (original) => {
     photoFacets: call("photoFacets"),
     photoGroups: call("photoGroups"),
     photoSeries: call("photoSeries"),
+    chooseBest: call("chooseBest"),
     mergeSeries: call("mergeSeries"),
     splitSeries: call("splitSeries"),
     resetSeries: call("resetSeries"),
@@ -32,7 +36,10 @@ vi.mock("../api", async (original) => {
       setDecisions(changes);
       return library.api.setDecisions(changes);
     },
-    onAppEvent: () => () => {},
+    onAppEvent: (handler: typeof emit) => {
+      emit = handler;
+      return () => {};
+    },
     analysisStatus: never,
     sidecarStatus: never,
     getPhoto: never,
@@ -73,6 +80,16 @@ const titles = () =>
 const press = async (key: string, keys = {}, at: Element = document.body) =>
   !(await fireEvent.keyDown(at, { key, ...keys }));
 const cmd = { metaKey: true };
+/** The file shown in the loupe. */
+const loupeShows = () =>
+  screen.queryByTestId("loupe-image")?.getAttribute("alt");
+/** The candidate in the compare view. */
+const candidate = () =>
+  Number(
+    document.querySelector<HTMLElement>(
+      '[data-testid="compare-pane"][data-role="candidate"]',
+    )?.dataset.photoId,
+  );
 
 describe("series in the library", () => {
   it("gives every series a card and header; single photos share rows", async () => {
@@ -334,9 +351,125 @@ describe("stacked series", () => {
     await waitFor(() =>
       expect(screen.getByTestId("loupe-image")).toHaveAttribute("alt", "2.jpg"),
     );
-    expect(screen.getByTestId("loupe-position")).toHaveTextContent("2 / 5");
-    // The series is expanded in the timeline too.
-    expect(ids()).toEqual([1, 2, 3, 4, 5]);
+    // The series stays stacked, and the arrow keys go from stack to stack.
+    expect(ids()).toEqual([4, 5]);
+    expect(screen.getByTestId("loupe-position")).toHaveTextContent("1 / 2");
+    expect(frames[1]).toHaveAttribute("aria-current", "true");
+
+    // A decision is for the photo shown, not for the one on the stack.
+    await press("p");
+    await waitFor(() => expect(library.photo(2).flag).toBe("pick"));
+    expect(library.photo(4).flag).toBe("unflagged");
+    await waitFor(() =>
+      expect(screen.getByTestId("loupe-pick")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+
+    await fireEvent.click(screen.getAllByTestId("series-ribbon-frame")[3]!);
+    await waitFor(() => expect(loupeShows()).toBe("4.jpg"));
+    await fireEvent.click(screen.getAllByTestId("series-ribbon-frame")[0]!);
+    await waitFor(() => expect(loupeShows()).toBe("1.jpg"));
+    await press("ArrowRight");
+    await waitFor(() => expect(loupeShows()).toBe("5.jpg"));
+  });
+
+  it("stays stacked on the way to Compare or Classic and back", async () => {
+    await stack(4, 3, 1);
+    await waitFor(() => expect(ids()).toEqual([4, 7, 8]));
+    await fireEvent.click(tile(4));
+    await press("v");
+    await waitFor(() => expect(loupeShows()).toBe("4.jpg"));
+
+    await press("c");
+    await waitFor(() => expect(candidate()).toBe(1));
+    await press("ArrowRight");
+    await waitFor(() => expect(candidate()).toBe(2));
+    await press("v");
+    // Back on the stack: the photos behind it are not in the timeline.
+    await waitFor(() => expect(loupeShows()).toBe("4.jpg"));
+    expect(screen.queryByTestId("compare")).toBeNull();
+    expect(ids()).toEqual([4, 7, 8]);
+    expect(screen.getByTestId("loupe-position")).toHaveTextContent("1 / 3");
+
+    // C goes on with the candidate it was on.
+    await press("c");
+    await waitFor(() => expect(candidate()).toBe(2));
+    await press("C", { shiftKey: true });
+    await screen.findByTestId("classic");
+    await press("v");
+    await waitFor(() => expect(loupeShows()).toBe("4.jpg"));
+    expect(ids()).toEqual([4, 7, 8]);
+
+    await press("ArrowRight");
+    await waitFor(() => expect(loupeShows()).toBe("7.jpg"));
+    await press("ArrowRight");
+    await waitFor(() => expect(loupeShows()).toBe("8.jpg"));
+    await press("Escape");
+    expect(ids()).toEqual([4, 7, 8]);
+    expect(selected()).toEqual([8]);
+  });
+
+  it("shows the candidate itself when its series is shown in full", async () => {
+    await stack(3, 1);
+    await fireEvent.click(await screen.findByTestId("stack-toggle"));
+    await waitFor(() => expect(ids()).toEqual([1, 2, 3, 4]));
+    await fireEvent.click(tile(3));
+    await press("c");
+    await waitFor(() => expect(candidate()).toBe(1));
+    await press("v");
+    await waitFor(() => expect(loupeShows()).toBe("1.jpg"));
+    expect(screen.getByTestId("loupe-position")).toHaveTextContent("1 / 4");
+  });
+
+  it("stays on the stack when another photo becomes its best", async () => {
+    await stack(3, 3);
+    await waitFor(() => expect(ids()).toEqual([3, 6]));
+    await fireEvent.click(tile(3));
+    await press("c");
+    await waitFor(() => expect(candidate()).toBe(1));
+    // The candidate becomes the pick, and so the photo on the stack.
+    await press("Enter");
+    await waitFor(() => expect(library.photo(1).best_in_series).toBe(true));
+    await press("v");
+    await screen.findByTestId("loupe");
+    emit({ type: "series_changed" } as AppEvent);
+    await waitFor(() => expect(loupeShows()).toBe("1.jpg"));
+    expect(ids()).toEqual([1, 6]);
+    expect(selected()).toEqual([1]);
+
+    // So does a photo of the stack opened from the ribbon.
+    const frames = await screen.findAllByTestId("series-ribbon-frame");
+    await waitFor(() => expect(frames[1]).toBeEnabled());
+    await fireEvent.click(frames[1]!);
+    await waitFor(() => expect(loupeShows()).toBe("2.jpg"));
+    await press("b");
+    await waitFor(() => expect(ids()).toEqual([2, 6]));
+    expect(loupeShows()).toBe("2.jpg");
+    await press("ArrowRight");
+    await waitFor(() => expect(loupeShows()).toBe("6.jpg"));
+    await press("ArrowLeft");
+    await waitFor(() => expect(loupeShows()).toBe("2.jpg"));
+  });
+
+  it("keeps merged and split series stacked", async () => {
+    await stack(3, 2);
+    await waitFor(() => expect(ids()).toEqual([3, 5]));
+    await fireEvent.click(tile(3));
+    await fireEvent.click(tile(5), cmd);
+    await press("m");
+    await screen.findByTestId("regroup-notice");
+    await waitFor(() => expect(ids()).toEqual([5]));
+    await press("z", cmd);
+    await waitFor(() => expect(ids()).toEqual([3, 5]));
+
+    // Shown in full, both parts of a split series stay so.
+    await fireEvent.click(screen.getAllByTestId("stack-toggle")[0]!);
+    await waitFor(() => expect(ids()).toEqual([1, 2, 3, 5]));
+    await fireEvent.click(screen.getByTestId("group-split"));
+    await screen.findByTestId("regroup-notice");
+    expect(ids()).toEqual([1, 2, 3, 5]);
   });
 
   it("explains which photos a filter hides", async () => {

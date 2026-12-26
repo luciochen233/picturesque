@@ -169,6 +169,32 @@ describe("SeriesActions", () => {
     expect(api.photoSeries).toHaveBeenLastCalledWith(2);
   });
 
+  it("goes on with the candidate a stacked series was left on", async () => {
+    // Photo 3 is on top of the stack of photos 1 to 3.
+    const { api, cursor, actions } = setup([photo(3), photo(9, 2)]);
+    api.photoSeries.mockResolvedValue(
+      series([3, 1, 2], { photo_ids: [1, 2, 3], best_photo_id: 3 }),
+    );
+    cursor.open(0);
+    await actions.openCompare();
+    actions.leaveForLoupe(0, 3, 2);
+    expect(cursor.loupe).toBe(0);
+    await actions.openCompare();
+    expect(actions.compare).toMatchObject({ pickId: 3, activeId: 2 });
+
+    // Another photo of the series was opened from the ribbon.
+    actions.leaveForLoupe(0, 3, 2);
+    cursor.open(0, photo(1));
+    await actions.openCompare();
+    expect(actions.compare).toMatchObject({ pickId: 3, activeId: 1 });
+
+    // Once the loupe was closed, it starts over.
+    actions.leaveForLoupe(0, 3, 2);
+    actions.forget();
+    await actions.openCompare();
+    expect(actions.compare).toMatchObject({ pickId: 3, activeId: undefined });
+  });
+
   it("lets the view choose the candidate when opened from the best photo", async () => {
     const { api, selection, actions } = setup();
     api.photoSeries.mockResolvedValue(series([1, 2, 3], { best_photo_id: 1 }));

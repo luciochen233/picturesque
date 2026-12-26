@@ -173,6 +173,35 @@ describe("LibraryCursor", () => {
     expect(cursor.loupe).toBeNull();
   });
 
+  it("acts on the photo shown from inside a stack until the loupe moves", async () => {
+    const { photos, cursor } = setup();
+    const inside = photo(12, 5);
+    cursor.open(1, inside);
+    expect(cursor.target()).toEqual({ index: 1, photo: inside });
+    expect(cursor.photosAt(cursor.targets())).toEqual([inside]);
+    cursor.decided([{ photo_id: 2, flag: "reject", rating: 0 }]);
+    expect(cursor.inside?.flag).toBe("unflagged");
+    cursor.decided([{ photo_id: 12, flag: "pick", rating: 3 }]);
+    expect(cursor.inside).toMatchObject({ id: 12, flag: "pick", rating: 3 });
+
+    // It stays while the list changes around its stack.
+    cursor.remap(photos.photos, photos.photos.slice(1));
+    expect(cursor.loupe).toBe(0);
+    expect(cursor.inside?.id).toBe(12);
+    cursor.loupe = 0;
+    expect(cursor.inside).toBeNull();
+    expect(cursor.photosAt([0, 9])).toEqual([photos.photos[0]]);
+
+    cursor.open(1, inside);
+    await cursor.advance();
+    expect(cursor.loupe).toBe(2);
+    expect(cursor.inside).toBeNull();
+    cursor.open(0, inside);
+    cursor.remap(photos.photos, []);
+    expect(cursor.loupe).toBeNull();
+    expect(cursor.inside).toBeNull();
+  });
+
   it("keeps the auto-advance choice", () => {
     const storage = memoryStorage();
     const first = new LibraryCursor(list([1]), new Selection(), api, storage);

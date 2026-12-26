@@ -267,9 +267,10 @@ export class Filters {
     if (!this.expanded.delete(seriesId)) this.expanded.add(seriesId);
   }
 
-  /** Shows these series in full while series are stacked. */
-  expand(seriesIds: readonly number[]): void {
-    if (!this.stacked) return;
+  /** What a series shown in full was merged or split into is shown in full
+   * too; stacked series stay stacked. */
+  followExpanded(seriesIds: readonly number[]): void {
+    if (!seriesIds.some((id) => this.expanded.has(id))) return;
     for (const id of seriesIds) this.expanded.add(id);
   }
 

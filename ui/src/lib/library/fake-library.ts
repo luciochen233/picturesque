@@ -29,6 +29,8 @@ interface Row {
 export class FakeLibrary {
   private rows: Row[] = [];
   private newestKey = 0;
+  /** Photos chosen as the best of their series, newest last. */
+  private chosen: number[] = [];
 
   constructor(sizes: number[]) {
     sizes.forEach((size, auto) => {
@@ -60,7 +62,7 @@ export class FakeLibrary {
       series_size: size,
       leaf_id: series,
       leaf_size: size,
-      best_in_series: series !== null && members.at(-1) === id,
+      best_in_series: series !== null && this.best(members) === id,
     };
   }
 
@@ -72,6 +74,12 @@ export class FakeLibrary {
       all.set(ids[0]!, ids);
     }
     return [...all.values()];
+  }
+
+  private best(members: number[]): number | undefined {
+    return (
+      this.chosen.filter((id) => members.includes(id)).at(-1) ?? members.at(-1)
+    );
   }
 
   private row(id: number): Row {
@@ -157,12 +165,18 @@ export class FakeLibrary {
         photo_id: id,
         series_id,
         photo_ids: ids,
-        best_photo_id: ids.at(-1) ?? null,
+        leaf_photo_ids: ids,
+        best_photo_id: this.best(ids) ?? null,
         ranking: [...ids]
           .reverse()
           .map((photo_id) => ({ photo_id, score: 0.5 })),
         edited: this.row(id).key !== null,
       } as SeriesView;
+    },
+    chooseBest: async (id: number, best: boolean): Promise<SeriesView> => {
+      this.chosen = this.chosen.filter((other) => other !== id);
+      if (best) this.chosen.push(id);
+      return this.api.photoSeries(id);
     },
     setDecisions: async (changes: DecisionChange[]): Promise<DecisionView[]> =>
       changes.map((c) => {
@@ -207,7 +221,7 @@ export class FakeLibrary {
         .map((ids) => ({
           series_id: ids.length > 1 ? ids[0]! : null,
           photo_ids: ids,
-          best_photo_id: ids.length > 1 ? ids.at(-1)! : null,
+          best_photo_id: ids.length > 1 ? this.best(ids)! : null,
           likeliness: 0.9,
         })),
       before,

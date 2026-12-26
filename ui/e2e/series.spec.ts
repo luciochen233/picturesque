@@ -394,10 +394,16 @@ test("shows every photo of a stacked series from the loupe", async ({
     await expect(frames.nth(i)).toBeEnabled();
     await frames.nth(i).click();
     await expect(frames.nth(i)).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("loupe-image")).toHaveAttribute(
+      "src",
+      new RegExp(`/preview/${ids[i]}$`),
+    );
   }
+  // The series is still one stack in the timeline.
+  await expect(tiles).toHaveCount(1);
   await page.keyboard.press("Space");
   await expect(page.getByTestId("loupe")).toBeHidden();
-  await expect(tiles).toHaveCount(4);
+  await expect(tiles).toHaveCount(1);
   await page.getByTestId("toggle-stack").click();
 });
 

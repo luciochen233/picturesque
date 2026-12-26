@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { Culling } from "./culling.svelte";
+import type { Culling, Decided } from "./culling.svelte";
 import { fieldOf, flagForKey, typesText } from "./keys";
 import type { Layout } from "./layout";
 import type { LibraryCursor } from "./library-cursor.svelte";
@@ -24,10 +24,10 @@ export interface KeyScope {
  * and says so when it could not be. */
 export async function decide(
   { cursor, culling }: Pick<KeyScope, "cursor" | "culling">,
-  change: (targets: number[]) => Promise<unknown>,
+  change: (photos: Decided[]) => Promise<unknown>,
   next: boolean,
 ): Promise<void> {
-  if (!(await cursor.decide(change, next)))
+  if (!(await cursor.decide((at) => change(cursor.photosAt(at)), next)))
     culling.error = t("library.selectionChanged");
 }
 
@@ -50,12 +50,12 @@ function cull(e: KeyboardEvent, scope: KeyScope): boolean {
   const next = e.shiftKey || (inLoupe && cursor.autoAdvance);
   const flag = flagForKey(e.key, inLoupe ? "loupe" : "grid");
   if (flag) {
-    void decide(scope, (photos) => culling.flag(photos, flag), next);
+    void decide(scope, (photos) => culling.flagPhotos(photos, flag), next);
     return true;
   }
   if (/^[0-5]$/.test(e.key)) {
     const rating = Number(e.key);
-    void decide(scope, (photos) => culling.rate(photos, rating), next);
+    void decide(scope, (photos) => culling.ratePhotos(photos, rating), next);
     return true;
   }
   return false;

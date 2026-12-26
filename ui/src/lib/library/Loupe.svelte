@@ -27,6 +27,8 @@
     store: LibraryStore;
     /** Index of the shown photo in the timeline list. */
     index: number;
+    /** The photo shown from inside the stack at `index`, if any. */
+    inside?: PhotoSummary | null;
     onnavigate: (index: number) => void;
     onclose: () => void;
     /** Flags or rates the shown photo (the same as the P/X/U and 0–5 keys). */
@@ -38,8 +40,8 @@
     libraryFolder?: string | null;
     /** Shows only the photos of a person (a face in the info panel). */
     onperson?: (personId: number) => void;
-    /** Shows a photo of the series that is not in the list: its series is
-     * stacked, or it is further down than what is loaded. */
+    /** Shows a photo of the series that is not in the list: it is inside a
+     * stack, or further down than what is loaded. */
     onreveal?: (photo: PhotoSummary) => void;
     /** The photos of the comparison the loupe was opened from. */
     compared?: readonly number[];
@@ -50,6 +52,7 @@
   let {
     store,
     index,
+    inside = null,
     onnavigate,
     onclose,
     onflag,
@@ -67,7 +70,8 @@
   const zoom = new LoupeZoom();
   let showInfo = $state(true);
 
-  const photo = $derived(store.photos[index]);
+  const photo = $derived(inside ?? store.photos[index]);
+  const photoId = $derived(photo?.id);
 
   /** Whether critiques are on; checked once per loupe. */
   let critic = $state<CriticStatus | null>(null);
@@ -145,12 +149,12 @@
 
   // A new photo starts fitted.
   $effect(() => {
-    void index;
+    void photoId;
     zoom.reset();
   });
 
   $effect(() => {
-    void [index, view];
+    void [photoId, view];
     broken = false;
   });
 

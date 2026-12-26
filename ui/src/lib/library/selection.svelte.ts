@@ -1,26 +1,58 @@
 import { readonlySet } from "./readonly-set";
 
+/** What positions need to know of a photo to follow it. */
+interface Placed {
+  id: number;
+  leaf_id?: number | null;
+  best_in_series?: boolean;
+}
+
 /** Each photo id's position in the list. */
 function positions(list: readonly { id: number }[]): Record<number, number> {
   return Object.fromEntries(list.map((p, i) => [p.id, i]));
 }
 
+/** Where the photo is that took the place of `gone` on top of its stack: the
+ * best photo of the same series now, which was hidden before. */
+function successor(
+  gone: Placed,
+  before: readonly Placed[],
+  after: readonly Placed[],
+): number | null {
+  if (gone.leaf_id == null) return null;
+  const at = after.findIndex(
+    (p) => p.leaf_id === gone.leaf_id && p.best_in_series,
+  );
+  const known = at >= 0 && before.some((p) => p.id === after[at]!.id);
+  return at < 0 || known ? null : at;
+}
+
 /**
  * Where the photo at `index` of `before` sits in `after`. A photo that left
- * the list (a decided photo under a decision filter) hands its place to the
- * next photo that stayed, else to the previous one; `null` when none did.
+ * the list hands its place to the new best photo of its stack; else (a
+ * decided photo under a decision filter) to the next photo that stayed, or
+ * to the previous one; `null` when none did. A place further down than what
+ * was loaded stays, as far as there are photos (`total`).
  */
 export function remapIndex(
-  before: readonly { id: number }[],
-  after: readonly { id: number }[],
+  before: readonly Placed[],
+  after: readonly Placed[],
   index: number,
+  total = after.length,
 ): number | null {
+  if (index >= before.length)
+    return total > 0 ? Math.min(index, total - 1) : null;
   const where = positions(after);
+  const photo = before[index];
+  if (photo && where[photo.id] === undefined) {
+    const at = successor(photo, before, after);
+    if (at !== null) return at;
+  }
   for (let i = index; i < before.length; i++) {
     const at = where[before[i]!.id];
     if (at !== undefined) return at;
   }
-  for (let i = Math.min(index, before.length) - 1; i >= 0; i--) {
+  for (let i = index - 1; i >= 0; i--) {
     const at = where[before[i]!.id];
     if (at !== undefined) return at;
   }
@@ -145,8 +177,8 @@ export class Selection {
    * photos of the new list, loaded or not.
    */
   remap(
-    before: readonly { id: number }[],
-    after: readonly { id: number }[],
+    before: readonly Placed[],
+    after: readonly Placed[],
     total = after.length,
   ): void {
     const where = positions(after);
@@ -158,7 +190,7 @@ export class Selection {
           .filter((i): i is number => i !== undefined),
       );
     const move = (i: number | null) =>
-      i === null ? null : remapIndex(before, after, i);
+      i === null ? null : remapIndex(before, after, i, total);
     this.focus = move(this.focus);
     const from = move(this.anchor?.from ?? null);
     const to = move(this.anchor?.to ?? null);

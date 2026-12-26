@@ -89,6 +89,11 @@ series, with the number of photos in the stack on its tile. Click that
 number to show all photos of the series on a card of its own, and **Stack**
 in the header of the card to put them away again.
 
+Nothing else takes a stack apart. In the loupe, **←** and **→** go from stack
+to stack, also after looking at the photos of one in a compare view or in the
+ribbon. When another photo becomes the best of its series, it is on top of the
+stack from then on, and the stack stays in its place.
+
 Selecting photos
 ----------------
 
@@ -181,9 +186,10 @@ timeline.
 For a photo in a :doc:`series </features/series>`, a **ribbon** along the
 bottom shows every photo of the series in capture order, with the shown one
 outlined, the best marked *Best*, picks ticked and rejects dimmed, and
-"3 of 7" saying where you are. Click a frame to open that photo. When the
-series is stacked, this also shows all of its photos in the timeline. Frames
-of photos hidden by a filter are greyed out and cannot be opened from here.
+"3 of 7" saying where you are. Click a frame to open that photo, also one
+inside a stack: the series stays stacked, and the arrow keys go on to the next
+stack. Frames of photos hidden by a filter are greyed out and cannot be opened
+from here.
 **Compare with best** (or **V**) shows the series' best
 photo beside the shown one, so the two can be judged at once; when the shown
 photo is the best, the runner-up is shown, labelled *Runner-up*. The switch

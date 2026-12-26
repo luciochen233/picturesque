@@ -145,7 +145,7 @@
       selection,
       cursor,
       () => culling,
-      (ids) => filters.expand(ids),
+      (ids) => filters.followExpanded(ids),
     ),
   );
   const series = $derived(
@@ -165,14 +165,18 @@
   // A refresh can drop decided photos (under a filter on decisions) or
   // reorder series: selection and loupe follow their photos.
   $effect(() => {
-    store.onreorder = (before, after) => cursor.remap(before, after);
+    store.onreorder = (before, after) => {
+      cursor.remap(before, after);
+      if (cursor.inside) void placeAgain(cursor.inside);
+    };
     return () => (store.onreorder = null);
   });
   // A decision changes the counts; under a filter on decisions (flags,
   // auto-picked, rating) it also changes which photos match.
   $effect(() =>
-    culling.subscribe(() => {
+    culling.subscribe((decisions) => {
       regroup.dismiss();
+      cursor.decided(decisions);
       const byDecision =
         filters.flags.length > 0 || filters.autoPicked || filters.minRating > 0;
       void (byDecision ? store.refresh() : store.refreshFacets());
@@ -194,20 +198,30 @@
     if (at !== null) selection.click(at);
   }
 
-  /** Goes to a photo of the series in the loupe that was not in the list. */
+  /** Goes to a photo of the series in the loupe that was not in the list:
+   * it is further down, or inside the stack, which stays one. */
   async function reveal(photo: api.PhotoSummary) {
     const from = cursor.loupe;
     if (from === null) return;
     const shown = store.photos[from]?.id;
-    const at = await stacks.reveal(photo);
+    const place = await stacks.place(photo);
     // Meanwhile the loupe may have been closed, or moved on.
-    if (at === null || cursor.loupe === null) return;
+    if (place === null || cursor.loupe === null) return;
     if (store.photos[cursor.loupe]?.id !== shown) return;
-    cursor.loupe = at;
-    selection.click(at);
+    cursor.open(place.index, place.inside);
   }
 
-  /** Changes between the loupe and the compare views, on the same photo. */
+  /** After a refresh the photo shown from inside a stack can be on top of
+   * it, or in another series. */
+  async function placeAgain(photo: api.PhotoSummary) {
+    const place = await stacks.find(photo.id, photoById).catch(() => null);
+    // Meanwhile the loupe may have been closed, or moved on.
+    if (place && cursor.inside?.id === photo.id)
+      cursor.open(place.index, place.inside);
+  }
+
+  /** Changes between the loupe and the compare views, on the same photo. A
+   * photo inside a stack is left for the stack, which shows the best one. */
   async function show(
     view: PhotoView,
     photoId: number | undefined,
@@ -217,11 +231,15 @@
     if (photoId === undefined) return;
     const compared = series.compare;
     try {
-      const at = await stacks.find(photoId, (id) => photoById(id));
+      let place = await stacks.find(photoId, photoById);
+      const candidate = place?.inside ? photoId : undefined;
+      // The stack it was opened from is the pick's.
+      if (candidate !== undefined && pickId !== undefined)
+        place = (await stacks.find(pickId, photoById)) ?? place;
       // Meanwhile the comparison may have been closed.
       if (series.compare !== compared) return;
-      if (at === null) culling.error = t("compare.hidden");
-      else series.leaveForLoupe(at, pickId);
+      if (place === null) culling.error = t("compare.hidden");
+      else series.leaveForLoupe(place.index, pickId, candidate);
     } catch (e) {
       culling.error = api.ApiError.from(e).message;
     }
@@ -233,7 +251,7 @@
   }
   // Only the loupe opened from a comparison leads back to it.
   $effect(() => {
-    if (cursor.loupe === null) series.left = null;
+    if (cursor.loupe === null) series.forget();
   });
 
   /** Exports, once every selected photo is loaded and so known by id. */
@@ -417,6 +435,7 @@
         {store}
         libraryFolder={sidecars.status?.folder ?? null}
         index={cursor.loupe}
+        inside={cursor.inside}
         onnavigate={(i) => {
           cursor.loupe = i;
           selection.click(i);
@@ -434,13 +453,13 @@
         onflag={(flag) =>
           void decide(
             { cursor, culling },
-            (photos) => culling.flag(photos, flag),
+            (photos) => culling.flagPhotos(photos, flag),
             cursor.autoAdvance,
           )}
         onrate={(rating) =>
           void decide(
             { cursor, culling },
-            (photos) => culling.rate(photos, rating),
+            (photos) => culling.ratePhotos(photos, rating),
             cursor.autoAdvance,
           )}
         bind:autoAdvance={cursor.autoAdvance}

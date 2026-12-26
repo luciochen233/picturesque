@@ -49,8 +49,8 @@ describe("stackOf", () => {
 describe("Stacks", () => {
   /** Series 1 (photos 1–3, best 2) stacked, and photo 9. */
   function setup() {
-    const row = (id: number, series_id: number | null) =>
-      ({ id, series_id }) as PhotoSummary;
+    const row = (id: number, series: number | null) =>
+      ({ id, series_id: series, leaf_id: series }) as PhotoSummary;
     const whole = [row(1, 1), row(2, 1), row(3, 1), row(9, null)];
     const covers = [row(2, 1), row(9, null)];
     const list = {
@@ -62,11 +62,9 @@ describe("Stacks", () => {
     const expanded = new Set<number>();
     const view = {
       stacked: true,
+      expanded,
       toggleExpanded: (id: number) =>
         void (expanded.delete(id) || expanded.add(id)),
-      expand: vi.fn((ids: readonly number[]) =>
-        ids.forEach((id) => expanded.add(id)),
-      ),
     };
     const applied = async () => {
       list.photos = expanded.has(1) ? whole : covers;
@@ -84,10 +82,16 @@ describe("Stacks", () => {
     expect(await stacks.toggle(1, 3)).toBe(0);
   });
 
-  it("reveals a stacked photo", async () => {
-    const { stacks, view, whole } = setup();
-    expect(await stacks.reveal(whole[2]!)).toBe(2);
-    expect(view.expand).toHaveBeenCalledWith([1]);
+  it("finds a photo inside its stack, which stays one", async () => {
+    const { stacks, list, view, whole } = setup();
+    expect(await stacks.place(whole[2]!)).toEqual({
+      index: 0,
+      inside: whole[2],
+    });
+    expect(await stacks.place(whole[1]!)).toEqual({ index: 0, inside: null });
+    expect(view.expanded.size).toBe(0);
+    expect(list.photos).toHaveLength(2);
+    expect(list.ensureLoaded).not.toHaveBeenCalled();
   });
 
   it("finds a photo by its id, loading it only when it is not shown", async () => {
@@ -95,34 +99,31 @@ describe("Stacks", () => {
     const load = vi.fn(
       async (id: number) => whole.find((p) => p.id === id) ?? null,
     );
-    expect(await stacks.find(9, load)).toBe(1);
+    expect(await stacks.find(9, load)).toEqual({ index: 1, inside: null });
     expect(load).not.toHaveBeenCalled();
-    expect(await stacks.find(3, load)).toBe(2);
+    expect(await stacks.find(3, load)).toEqual({ index: 0, inside: whole[2] });
     expect(await stacks.find(42, load)).toBeNull();
   });
 
-  it("only looks up a photo that is there", async () => {
-    const { stacks, list, view, whole } = setup();
-    expect(await stacks.reveal(whole[1]!)).toBe(0);
-    expect(view.expand).not.toHaveBeenCalled();
-    expect(list.ensureLoaded).not.toHaveBeenCalled();
-  });
-
-  it("loads the photos of a series further down", async () => {
-    const { stacks, list, view, whole } = setup();
-    view.stacked = false;
+  it.each([
+    ["without stacking", { stacked: false }],
+    ["in a series shown in full", { expanded: new Set([1]) }],
+  ])("loads a photo further down %s", async (_name, view) => {
+    const { stacks, list, view: filters, whole } = setup();
+    Object.assign(filters, view);
     list.runs = [{ start: 0, group: { series_id: 1, count: 3 } } as GroupRun];
     list.ensureLoaded.mockImplementation(async () => {
       list.photos = whole;
     });
-    expect(await stacks.reveal(whole[2]!)).toBe(2);
+    expect(await stacks.place(whole[2]!)).toEqual({ index: 2, inside: null });
     expect(list.ensureLoaded).toHaveBeenCalledWith(2);
-    expect(view.expand).not.toHaveBeenCalled();
   });
 
-  it("gives up on a photo the filters hide", async () => {
+  it("gives up on a photo the filters hide with its stack", async () => {
     const { stacks } = setup();
-    const hidden = { id: 7, series_id: 1 } as PhotoSummary;
-    expect(await stacks.reveal(hidden)).toBeNull();
+    const hidden = { id: 7, series_id: 5, leaf_id: 5 } as PhotoSummary;
+    expect(await stacks.place(hidden)).toBeNull();
+    const single = { id: 8, series_id: null, leaf_id: null } as PhotoSummary;
+    expect(await stacks.place(single)).toBeNull();
   });
 });

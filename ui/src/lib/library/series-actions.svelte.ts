@@ -79,6 +79,9 @@ export class SeriesActions {
   /** The compared selection the loupe was opened from, which `c` goes back
    * to. (A series is looked up again.) */
   left = $state.raw<CompareRequest | null>(null);
+  /** The candidate the comparison of a stacked series was on when it was
+   * left for its stack: `c` there goes on with it. */
+  private resume: { ids: number[]; candidate: number } | null = null;
 
   constructor(
     private readonly api: SeriesApi,
@@ -201,7 +204,14 @@ export class SeriesActions {
       this.error = t("library.compareNeeds");
       return;
     }
-    return this.compareSeries(photo.id, photo.id, view);
+    const { resume } = this;
+    const onStack =
+      cursor.loupe !== null && !cursor.inside && resume?.ids.includes(photo.id);
+    return this.compareSeries(
+      photo.id,
+      onStack ? resume?.candidate : photo.id,
+      view,
+    );
   }
 
   /** The first selected photo when exactly the visible photos of one
@@ -267,15 +277,24 @@ export class SeriesActions {
     this.compareView = view;
   }
 
-  /** Leaves the comparison for the loupe, on the photo at `index`. */
-  leaveForLoupe(index: number, pickId?: number): void {
+  /** Leaves the comparison for the loupe, on the photo at `index`; that is
+   * a stack when it hides the `candidate`. */
+  leaveForLoupe(index: number, pickId?: number, candidate?: number): void {
     const request = this.compare;
     if (!request) return;
     this.compare = null;
     this.left = request.scores
       ? null
       : { ...request, pickId: pickId ?? request.pickId };
+    this.resume =
+      candidate === undefined ? null : { ids: request.ids, candidate };
     this.cursor.open(index);
+  }
+
+  /** The loupe was closed: `c` no longer goes back to what it was left for. */
+  forget(): void {
+    this.left = null;
+    this.resume = null;
   }
 
   /** Closes the comparison and selects the photo it ended on. */

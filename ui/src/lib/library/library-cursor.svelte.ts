@@ -1,4 +1,4 @@
-import type { PhotoSummary } from "../api";
+import type { DecisionView, PhotoSummary } from "../api";
 import { runOf, type GroupRun } from "./groups";
 import { neighbour, type Direction, type Layout } from "./layout";
 import { readonlySet } from "./readonly-set";
@@ -30,8 +30,10 @@ const ARROWS: Partial<Record<string, Direction>> = {
  * next photo after a decision.
  */
 export class LibraryCursor {
-  /** Index of the photo open in the loupe. */
-  loupe = $state<number | null>(null);
+  private opened = $state<number | null>(null);
+  /** The photo the loupe shows from inside the stack at `loupe`, instead of
+   * the one on top. */
+  private hidden = $state.raw<PhotoSummary | null>(null);
   private advanceAfterDecision = $state(false);
 
   constructor(
@@ -45,6 +47,20 @@ export class LibraryCursor {
     } catch {
       // A convenience only.
     }
+  }
+
+  /** Index of the photo (or stack) open in the loupe. */
+  get loupe(): number | null {
+    return this.opened;
+  }
+
+  set loupe(index: number | null) {
+    this.opened = index;
+    this.hidden = null;
+  }
+
+  get inside(): PhotoSummary | null {
+    return this.hidden;
   }
 
   /** In the loupe, move to the next photo after every decision; kept. */
@@ -72,8 +88,26 @@ export class LibraryCursor {
   /** The first target and its photo, when it is loaded. */
   target(): { index: number; photo: PhotoSummary } | null {
     const [index] = this.targets();
-    const photo = index === undefined ? undefined : this.list.photos[index];
-    return index === undefined || !photo ? null : { index, photo };
+    if (index === undefined) return null;
+    const photo = this.hidden ?? this.list.photos[index];
+    return photo ? { index, photo } : null;
+  }
+
+  /** The loaded photos at `targets`: what a decision is for. */
+  photosAt(targets: number[]): PhotoSummary[] {
+    if (this.hidden) return [this.hidden];
+    return targets
+      .map((i) => this.list.photos[i])
+      .filter((p): p is PhotoSummary => !!p);
+  }
+
+  /** Shows decisions on the photo from inside a stack: the list, which
+   * culling keeps current, does not have it. */
+  decided(decisions: readonly DecisionView[]): void {
+    const photo = this.hidden;
+    const now = decisions.find((d) => d.photo_id === photo?.id);
+    if (photo && now)
+      this.hidden = { ...photo, flag: now.flag, rating: now.rating };
   }
 
   /** The targets once all of them are loaded; `null` when the selection
@@ -149,22 +183,24 @@ export class LibraryCursor {
     if (found.length > 0) this.selection.set(found);
   }
 
-  /** Opens the photo at `index` in the loupe. Several selected photos stay
-   * selected when it is one of them. */
-  open(index: number): void {
+  /** Opens the photo at `index` in the loupe, or one from `inside` the
+   * stack there. Several selected photos stay selected when it is one of
+   * them. */
+  open(index: number, inside: PhotoSummary | null = null): void {
     if (this.selection.size > 1 && this.selection.has(index))
       this.selection.focus = index;
     else this.selection.click(index);
     this.loupe = index;
+    this.hidden = inside;
   }
 
   /** A refresh replaced the list: the selection and the loupe follow
    * their photos; the loupe closes when its photo left. */
   remap(before: PhotoSummary[], after: PhotoSummary[]): void {
     this.selection.remap(before, after, this.list.total);
-    if (this.loupe === null) return;
-    const to = remapIndex(before, after, this.loupe);
-    if (to !== this.loupe) this.loupe = to;
+    if (this.opened === null) return;
+    this.opened = remapIndex(before, after, this.opened, this.list.total);
+    if (this.opened === null) this.hidden = null;
   }
 
   /** After a decision: the next photo to review in the loupe, or the next

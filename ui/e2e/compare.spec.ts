@@ -291,9 +291,6 @@ test("changes between the preview and both compare views", async ({
   const best = (await series(request, ids[0]!)).best_photo_id!;
   const others = ids.filter((id) => id !== best);
   const timeline = await showDay(page, DAY);
-  // Also from a stack, which hides all photos but the best.
-  await page.getByTestId("toggle-stack").click();
-  await expect(timeline.locator("[data-photo-id]")).toHaveCount(1);
   await timeline.locator(`[data-photo-id="${best}"]`).first().click();
 
   const loupe = page.getByTestId("loupe");
@@ -355,6 +352,80 @@ test("changes between the preview and both compare views", async ({
   await expect(loupe).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await behind()).not.toBe("rgb(13, 13, 12)");
+});
+
+test("keeps series stacked on the way to Compare and back", async ({
+  page,
+  request,
+}) => {
+  const [FIRST, SECOND] = ["2005-07-11", "2005-07-12"];
+  const older = await burst(page, request, FIRST, 290, 4);
+  const newer = await burst(page, request, SECOND, 320, 4);
+  const bestOf = async (ids: number[]) =>
+    (await series(request, ids[0]!)).best_photo_id!;
+  const [top, next] = [await bestOf(newer), await bestOf(older)];
+  const timeline = await showDay(page, FIRST);
+  await page.getByTestId("filter-to").fill(SECOND);
+  await page.getByTestId("toggle-stack").click();
+  const tiles = timeline.locator("button.tile[data-photo-id]");
+  const shown = () =>
+    tiles.evaluateAll((all) =>
+      all.map((e) => Number((e as HTMLElement).dataset.photoId)),
+    );
+  await expect.poll(shown).toEqual([top, next]);
+
+  const image = page.getByTestId("loupe-image");
+  const showing = (id: number) =>
+    expect(image).toHaveAttribute("src", new RegExp(`/preview/${id}$`));
+  const position = page.getByTestId("loupe-position");
+  const candidate = page.locator(
+    '[data-testid="compare-pane"][data-role="candidate"]',
+  );
+  const others = newer.filter((id) => id !== top);
+  await timeline.locator(`[data-photo-id="${top}"]`).first().click();
+  await page.keyboard.press("Space");
+  await showing(top);
+  await page.keyboard.press("ArrowRight");
+  await showing(next);
+  await page.keyboard.press("ArrowLeft");
+  await showing(top);
+
+  for (const view of ["c", "Shift+C"]) {
+    await page.keyboard.press("c");
+    await expect(candidate).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(candidate).toHaveAttribute(
+      "data-photo-id",
+      String(others.at(-1)),
+    );
+    if (view !== "c") {
+      await page.keyboard.press(view);
+      await expect(page.getByTestId("classic")).toBeVisible();
+    }
+    await page.keyboard.press("v");
+    await showing(top);
+    await expect(position).toHaveText("1 / 2");
+    expect(await shown()).toEqual([top, next]);
+    await page.keyboard.press("ArrowRight");
+    await showing(next);
+    await page.keyboard.press("ArrowLeft");
+    await showing(top);
+  }
+
+  // A new pick is on top of the stack, which stays in its place.
+  await page.keyboard.press("c");
+  await expect(candidate).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(candidate).toHaveAttribute("data-photo-id", String(others[0]));
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("v");
+  await showing(others[0]!);
+  await expect(position).toHaveText("1 / 2");
+  await expect.poll(shown).toEqual([others[0], next]);
+  await page.keyboard.press("ArrowRight");
+  await showing(next);
+  await page.keyboard.press("Escape");
+  await expect.poll(shown).toEqual([others[0], next]);
   await page.getByTestId("toggle-stack").click();
 });
 

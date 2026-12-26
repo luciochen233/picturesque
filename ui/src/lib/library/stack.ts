@@ -39,11 +39,20 @@ export interface StackList {
 /** Which series are shown in full (the filters). */
 export interface StackView {
   readonly stacked: boolean;
+  /** The series shown in full while the others are stacked. */
+  readonly expanded: ReadonlySet<number>;
   toggleExpanded(seriesId: number): void;
-  expand(seriesIds: readonly number[]): void;
 }
 
-/** Expands and stacks series, and finds photos hidden in a stack. */
+/** Where a photo is in the timeline. */
+export interface Place {
+  index: number;
+  /** The photo, when it is inside the stack at `index` and not on top. */
+  inside: PhotoSummary | null;
+}
+
+/** Expands and stacks series, and finds photos, also inside a stack. Only
+ * the user expands a series: finding a photo leaves the stacks alone. */
 export class Stacks {
   constructor(
     private readonly view: StackView,
@@ -63,34 +72,39 @@ export class Stacks {
     );
   }
 
-  /** `reveal` for a photo known by its id: `load` gets it when it is not in
+  /** `place` for a photo known by its id: `load` gets it when it is not in
    * the timeline. */
   async find(
     photoId: number,
     load: (photoId: number) => Promise<PhotoSummary | null>,
-  ): Promise<number | null> {
-    const known = this.at((p) => p.id === photoId);
-    if (known !== null) return known;
+  ): Promise<Place | null> {
+    const index = this.at((p) => p.id === photoId);
+    if (index !== null) return { index, inside: null };
     const photo = await load(photoId);
-    return photo && this.reveal(photo);
+    return photo && this.place(photo);
   }
 
-  /** Where a photo of a series is in the timeline, after expanding the
-   * series when it is stacked and loading it when it is further down;
-   * `null` when the filters hide it. */
-  async reveal(photo: PhotoSummary): Promise<number | null> {
-    const isIt = (p: PhotoSummary) => p.id === photo.id;
-    const known = this.at(isIt);
-    if (known !== null) return known;
-    if (this.view.stacked && photo.series_id !== null) {
-      this.view.expand([photo.series_id]);
-      await this.applied();
-    }
+  /** Where a photo is, after loading the timeline that far; `null` when
+   * the filters hide it and its stack. */
+  async place(photo: PhotoSummary): Promise<Place | null> {
+    const known = this.shown(photo);
+    if (known) return known;
     const run = runOf(this.list.runs ?? null, photo.series_id);
     // Without series in the timeline it can be anywhere.
     const last = run ? run.start + run.group.count : this.list.total;
     await this.list.ensureLoaded(last - 1);
-    return this.at(isIt);
+    return this.shown(photo);
+  }
+
+  /** The place of a photo among those loaded. */
+  private shown(photo: PhotoSummary): Place | null {
+    const index = this.at((p) => p.id === photo.id);
+    if (index !== null) return { index, inside: null };
+    const { series_id, leaf_id } = photo;
+    if (!this.view.stacked || series_id === null) return null;
+    if (this.view.expanded.has(series_id)) return null;
+    const stack = this.at((p) => p.leaf_id === leaf_id);
+    return stack === null ? null : { index: stack, inside: photo };
   }
 
   private at(found: (photo: PhotoSummary) => boolean): number | null {
