@@ -4,8 +4,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use super::Resources;
-
 /// The running `caffeinate`, while the computer is kept awake.
 #[derive(Debug, Default)]
 pub(super) struct Awake(Mutex<Option<Child>>);
@@ -72,16 +70,16 @@ pub(super) fn screen_in_use() -> bool {
     pmset_screen_in_use(&ask("/usr/bin/pmset", &["-g", "assertions"]))
 }
 
-pub(super) fn resources() -> Resources {
-    sysctl_resources(&ask(
+/// Not the load average: on a Mac it counts the many short waits of system
+/// services and stays above half the cores while the processor idles.
+pub(super) fn load() -> Option<f32> {
+    iostat_load(&ask("/usr/sbin/iostat", &["-n", "0", "-c", "2", "-w", "1"]))
+}
+
+pub(super) fn free_memory() -> Option<u64> {
+    sysctl_free_memory(&ask(
         "/usr/sbin/sysctl",
-        &[
-            "-n",
-            "vm.loadavg",
-            "hw.ncpu",
-            "hw.memsize",
-            "kern.memorystatus_level",
-        ],
+        &["-n", "hw.memsize", "kern.memorystatus_level"],
     ))
 }
 
@@ -104,23 +102,21 @@ fn pmset_screen_in_use(output: &str) -> bool {
     })
 }
 
-/// `sysctl -n` prints a line each: the load averages (`{ 3.86 5.49 5.50 }`),
-/// the cores, the memory in bytes and the share of it that is free, in
-/// percent.
-fn sysctl_resources(output: &str) -> Resources {
+/// `iostat` prints a line of percentages (`us sy id`, then load averages)
+/// since the start of the system, and one for the second it then watched.
+fn iostat_load(output: &str) -> Option<f32> {
+    let watched = output.lines().skip(2).nth(1)?;
+    let idle: f32 = watched.split_whitespace().nth(2)?.parse().ok()?;
+    Some(1.0 - idle / 100.0)
+}
+
+/// `sysctl -n` prints a line each: the memory in bytes and the share of it
+/// that is free, in percent.
+fn sysctl_free_memory(output: &str) -> Option<u64> {
     let mut lines = output.lines();
-    let load: Option<f32> = lines
-        .next()
-        .and_then(|l| l.trim_matches(['{', '}', ' ']).split_whitespace().next())
-        .and_then(|n| n.parse().ok());
     let mut number = || -> Option<u64> { lines.next()?.trim().parse().ok() };
-    let (cores, memory, free) = (number(), number(), number());
-    Resources {
-        load: load
-            .zip(cores.filter(|c| *c > 0))
-            .map(|(l, c)| l / c as f32),
-        free_memory: memory.zip(free).map(|(m, percent)| m / 100 * percent),
-    }
+    let (memory, percent) = (number()?, number()?);
+    Some(memory / 100 * percent)
 }
 
 /// `pmset -g batt` starts with "Now drawing from 'Battery Power'" or
@@ -209,9 +205,14 @@ mod tests {
 
     #[test]
     fn reads_load_and_free_memory() {
-        let mac = sysctl_resources("{ 5.00 5.49 5.50 }\n10\n68719476736\n50\n");
-        assert_eq!(mac.load, Some(0.5));
-        assert_eq!(mac.free_memory, Some(68_719_476_736 / 100 * 50));
-        assert_eq!(sysctl_resources(""), Resources::default());
+        let output = "      cpu    load average\n us sy id   1m   5m   15m\n \
+                      27  8 66  5.59 8.97 10.08\n 15 10 75  5.59 8.97 10.08\n";
+        assert_eq!(iostat_load(output), Some(0.25));
+        assert_eq!(iostat_load(""), None);
+        assert_eq!(
+            sysctl_free_memory("68719476736\n50\n"),
+            Some(68_719_476_736 / 100 * 50)
+        );
+        assert_eq!(sysctl_free_memory(""), None);
     }
 }

@@ -1,5 +1,5 @@
 //! [`Computer`] from the operating system. macOS answers through its own
-//! command-line tools (`ioreg`, `pmset`, `sysctl`), Linux through `/sys` and
+//! command-line tools (`ioreg`, `iostat`, `pmset`, `sysctl`), Linux through `/sys` and
 //! `/proc`, Windows for power only. What cannot be read counts as unknown,
 //! and power as mains.
 
@@ -42,19 +42,13 @@ impl<T: Copy> Answer<T> {
     }
 }
 
-/// Processor and memory.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct Resources {
-    load: Option<f32>,
-    free_memory: Option<u64>,
-}
-
 #[derive(Debug, Default)]
 pub struct SystemComputer {
     battery: Answer<bool>,
     idle: Answer<Option<Duration>>,
     screen: Answer<bool>,
-    resources: Answer<Resources>,
+    load: Answer<Option<f32>>,
+    free_memory: Answer<Option<u64>>,
     awake: platform::Awake,
 }
 
@@ -72,11 +66,11 @@ impl Computer for SystemComputer {
     }
 
     fn load(&self) -> Option<f32> {
-        self.resources.or_ask(platform::resources).load
+        self.load.or_ask(platform::load)
     }
 
     fn free_memory(&self) -> Option<u64> {
-        self.resources.or_ask(platform::resources).free_memory
+        self.free_memory.or_ask(platform::free_memory)
     }
 
     fn keep_awake(&self, on: bool) {
@@ -127,8 +121,12 @@ mod platform {
         false
     }
 
-    pub(super) fn resources() -> super::Resources {
-        super::Resources::default()
+    pub(super) fn load() -> Option<f32> {
+        None
+    }
+
+    pub(super) fn free_memory() -> Option<u64> {
+        None
     }
 }
 
@@ -148,8 +146,12 @@ mod platform {
         false
     }
 
-    pub(super) fn resources() -> super::Resources {
-        super::Resources::default()
+    pub(super) fn load() -> Option<f32> {
+        None
+    }
+
+    pub(super) fn free_memory() -> Option<u64> {
+        None
     }
 }
 

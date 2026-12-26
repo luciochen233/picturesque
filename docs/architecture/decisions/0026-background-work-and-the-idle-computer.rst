@@ -25,16 +25,19 @@ default.
 
 **The computer is a port** (``ports::computer::Computer``): time since the
 last input in any app, power, whether an app keeps the screen on, processor
-load, free memory. On macOS the adapter asks the system's own tools
-(``ioreg``, ``pmset``, ``sysctl``; a few milliseconds each, asked at most
-every 5 seconds and only while work waits or runs). This needs neither
+use, free memory. On macOS the adapter asks the system's own tools
+(``ioreg``, ``pmset``, ``sysctl``, a few milliseconds each, and ``iostat``,
+which watches the processor for a second), at most every 5 seconds and only
+while work waits or runs. The load average will not do: on a Mac it also
+counts short waits of system services, and was seen at 6 to 10 on ten cores
+that were 72% idle. This needs neither
 ``unsafe`` code nor a new dependency. Linux gives power, load and memory,
 Windows power; the time since the last input falls back to the app's own.
 
 **One gate** (``app::background::IdleGate``) answers for all waiting work.
 It lets work start when the computer has rested long enough, is plugged in,
-no app keeps the screen on and the load is below half. The load counts only
-before the start: afterwards it is the work's own. Workers ask again before
+no app keeps the screen on and less than half of the processor is in use.
+That counts only before the start: afterwards it is the work's own. Workers ask again before
 each photo and every 30 seconds while they wait, so work stops with the
 photo at hand when the user comes back.
 

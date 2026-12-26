@@ -14,8 +14,9 @@ pub trait Computer: Send + Sync {
     /// Whether an app keeps the screen on: a film, a call, a presentation.
     fn screen_in_use(&self) -> bool;
 
-    /// How busy the processor was over the last minute: 0 when idle, 1 when
-    /// every core had work. `None` where it is not known.
+    /// The share of the processor that is in use, 0 to 1 (more when work
+    /// queues up, on systems that only tell the load); `None` where the
+    /// system does not say. May take a second.
     fn load(&self) -> Option<f32>;
 
     /// Bytes of memory programs can still take; `None` where it is not
