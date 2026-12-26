@@ -1193,6 +1193,21 @@ export const en = {
   "insights.falling":
     "Your ratings are falling by about {points} points a year.",
   "insights.failed": "Could not show the insights: {error}",
+  "insights.style": "Style of critique",
+  "insights.emptyStyle":
+    "No critiques in the “{style}” style yet. Choose another style above, or let this one run in the settings.",
+  "insights.outOf10": "{rating} / 10",
+  "insights.backupScale":
+    "From 0 (deleting it would not matter much) to 10 (definitely keep)",
+  "insights.highest": "Highest rated",
+  "insights.lowest": "Lowest rated",
+  "insights.keep": "Definitely keep",
+  "insights.couldGo": "Could go",
+  "insights.photo.label": "Enlarged photo: {row}",
+  "insights.photo.enlarge": "Enlarge",
+  "insights.photo.library": "Show in library",
+  "insights.photo.filtersCleared":
+    "The filters and the search hid this photo, so they were cleared.",
   "critic.preset.professional": "Professional",
   "critic.preset.professionalNote":
     "Strict, academic juror: for professionals and competition-level critique",

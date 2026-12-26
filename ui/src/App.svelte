@@ -35,6 +35,7 @@
   let error = $state<string | null>(null);
   let settings = $state<Settings | null>(null);
   let tab = $state<Tab>("library");
+  let library = $state<LibraryView>();
   let help = $state(false);
   /** The setup wizard: opened on first launch, or from Settings. */
   let setup = $state(false);
@@ -219,6 +220,7 @@
         <!-- Views stay mounted so they keep their state while switching. -->
         <div class="view" hidden={tab !== "library"}>
           <LibraryView
+            bind:this={library}
             onimport={() => (tab = "activity")}
             onsettings={() => (tab = "settings")}
             onsetup={() => (setup = true)}
@@ -258,8 +260,13 @@
         <div class="view page" hidden={tab !== "insights"}>
           <InsightsView
             load={api.libraryInsights}
+            critiques={api.getCritiques}
             visible={tab === "insights"}
             onsettings={() => (tab = "settings")}
+            onphoto={(id) => {
+              tab = "library";
+              void library?.openPhoto(id);
+            }}
           />
         </div>
         <div class="view page settings" hidden={tab !== "settings"}>

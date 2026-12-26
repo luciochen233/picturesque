@@ -11,6 +11,7 @@ import App from "./App.svelte";
 
 const appInfo = vi.fn();
 const pipelineStatus = vi.fn();
+const queryPhotos = vi.fn();
 vi.mock("./lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/api")>();
   return {
@@ -81,8 +82,29 @@ vi.mock("./lib/api", async (importOriginal) => {
         series: 0,
         series_undecided: 0,
       }),
-    queryPhotos: () =>
-      Promise.resolve({ photos: [], next_cursor: null, total: 0 }),
+    queryPhotos: (query: unknown) => {
+      queryPhotos(query);
+      return Promise.resolve({ photos: [], next_cursor: null, total: 0 });
+    },
+    libraryInsights: () =>
+      Promise.resolve({
+        style: "amateur",
+        styles: [{ style: "amateur", critiques: 4 }],
+        highest: [{ photo_id: 12, rating: 9, summary: "Good light." }],
+        lowest: [],
+        critiques: 4,
+        with_issues: 0,
+        min_critiques: 10,
+        half_life_days: 365,
+        as_of: null,
+        mean_rating: 6,
+        weighted_rating: 6,
+        issues: [],
+        trend: [],
+        trend_slope: null,
+        habits: [],
+        advice: [],
+      }),
     canPickFolders: () => false,
     pipelineStatus: () => pipelineStatus(),
     listImportSources: () => Promise.resolve([]),
@@ -197,6 +219,37 @@ describe("App", () => {
     screen.getByRole("button", { name: "Settings" }).click();
     (await screen.findByTestId("open-setup")).click();
     expect(await screen.findByTestId("setup-wizard")).toBeInTheDocument();
+  });
+
+  it("goes from an example photo of the insights to the library", async () => {
+    appInfo.mockResolvedValue({ name: "Picturesque", version: "0.1.0" });
+
+    render(App);
+
+    await screen.findByTestId("setup-wizard");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Insights" }),
+    );
+    await fireEvent.click(await screen.findByTestId("insights-example"));
+    // Help opens above the enlarged photo, and closes alone.
+    await fireEvent.keyDown(window, { key: "?" });
+    await screen.findByTestId("help-dialog");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("help-dialog")).toBeNull();
+
+    await fireEvent.click(screen.getByTestId("insights-photo-image"));
+    expect(screen.queryByTestId("insights-photo")).toBeNull();
+    expect(screen.getByRole("button", { name: "Library" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await waitFor(() =>
+      expect(queryPhotos).toHaveBeenLastCalledWith({
+        photo_ids: [12],
+        limit: 1,
+      }),
+    );
   });
 
   it("opens Help with ? or the header button", async () => {

@@ -21,6 +21,7 @@
   import { followEvents } from "./library-events";
   import { libraryKey } from "./library-keys";
   import { LibraryMenu } from "./library-menu.svelte";
+  import { PhotoOpener } from "./library-open";
   import LibraryOpened from "./LibraryOpened.svelte";
   import LibraryOverview from "./LibraryOverview.svelte";
   import { LibraryOverviews } from "./library-overviews.svelte";
@@ -180,6 +181,23 @@
       byId,
     ),
   );
+  const opener = $derived(
+    new PhotoOpener({
+      api,
+      store,
+      filters,
+      views,
+      timeline,
+      selection,
+      cursor,
+      notice: regroup,
+      onScreen: () => !!section?.offsetParent,
+    }),
+  );
+  /** Goes to a photo named on another tab: opens it in the loupe. */
+  export function openPhoto(id: number): Promise<void> {
+    return opener.open(id);
+  }
   const overviews = $derived(
     new LibraryOverviews(
       api,

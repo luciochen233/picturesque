@@ -10,6 +10,26 @@ in the catalog (:doc:`ai`), so opening it never runs a model and it works
 whether critiques are switched on or off. Rejected photos and outdated
 critiques are included.
 
+Insights are about one **style** of critique at a time
+(:ref:`features-ai-critique-presets`), the main style at first. When several
+styles have critiques, a switch at the top of the tab chooses another.
+
+.. _features-insights-photos:
+
+From an insight to the photo
+----------------------------
+
+Every photo on the tab is a link:
+
+- **Click it to enlarge it**, with its rating and what the critic said in
+  short. The arrow keys or buttons go through the photos of the same row;
+  :kbd:`Esc` or a click beside the photo closes it.
+- **Click the enlarged photo**, or *Show in library*, **to go to it** in the
+  library, opened in the large view. The library keeps its view: the calendar
+  goes to the day of the photo, and a project that does not have the photo
+  gives way to all photos. If the filters or the search hide the photo, they
+  are cleared, and a message says so.
+
 What the tab shows
 ------------------
 
@@ -48,10 +68,18 @@ What the tab shows
 - **Settings habits.** Up to ten problems that show up much more often at
   one camera setting, for example "Noise shows up 2.1x as often at ISO
   above 3200".
+- **Highest and lowest rated.** Up to six photos each, with their ratings:
+  the best of those above the average and the worst of those below it, so no
+  photo is in both. They appear from four rated photos on.
 - **Rating over time.** The average rating per calendar quarter, and from
   three quarters on a sentence such as "Your ratings are rising by about
   0.4 points a year." Below three quarters the tab says a trend appears
   once critiqued photos span three quarters.
+
+For **Backup-worthy**, whose ratings say how much a photo is worth keeping
+(0 to 10), the rows are called *Definitely keep* and *Could go*. A photo is
+only in the first with a rating of 5 or more, and only in the second below 5.
+That style names no problems, so there is no advice and there are no habits.
 
 Recent photos count more
 ------------------------

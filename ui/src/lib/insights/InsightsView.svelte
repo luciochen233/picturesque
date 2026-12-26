@@ -1,26 +1,49 @@
 <script lang="ts">
-  import { i18n, T, t, type MessageKey } from "../i18n";
-  import { ApiError, imageUrl, type Issue, type LibraryInsights } from "../api";
+  import { i18n, t } from "../i18n";
+  import {
+    ApiError,
+    imageUrl,
+    type CriticPreset,
+    type CritiqueView,
+    type LibraryInsights,
+    type RatedPhoto,
+  } from "../api";
+  import FilterChoice from "../library/FilterChoice.svelte";
+  import EnlargedPhoto from "./EnlargedPhoto.svelte";
+  import type { Enlarged, ExamplePhoto, ImageSrc } from "./examples";
+  import PhotoRow from "./PhotoRow.svelte";
+  import Problems from "./Problems.svelte";
+  import RatingTrend from "./RatingTrend.svelte";
 
   interface Props {
-    /** Loads the insights (injectable for tests). */
-    load: () => Promise<LibraryInsights>;
+    /** Loads the insights in a style, or in the main one (injectable for
+     * tests). */
+    load: (style?: CriticPreset) => Promise<LibraryInsights>;
+    /** The stored critiques of a photo, to say what they say about an
+     * enlarged one. */
+    critiques?: (photoId: number) => Promise<CritiqueView[]>;
     /** Whether the view is on screen; it reloads each time it is shown. */
     visible: boolean;
     /** Goes to the settings, where critiques are switched on. */
     onsettings?: () => void;
-    /** The thumbnail of an example photo. */
-    imageSrc?: (photoId: number) => string;
+    /** Goes to a photo in the library. */
+    onphoto?: (photoId: number) => void;
+    imageSrc?: ImageSrc;
   }
 
   let {
     load,
+    critiques,
     visible,
     onsettings,
-    imageSrc = (id) => imageUrl(id, "grid"),
+    onphoto,
+    imageSrc = (id, size) => imageUrl(id, size),
   }: Props = $props();
-  let insights = $state<LibraryInsights | null>(null);
+  let insights = $state.raw<LibraryInsights | null>(null);
   let error = $state<string | null>(null);
+  /** The style chosen here; until then, the main one. */
+  let chosen = $state<CriticPreset | undefined>();
+  let enlarged = $state.raw<Enlarged | null>(null);
 
   /** Counts loads, so a slow older one cannot overwrite a newer one. */
   let latest = 0;
@@ -28,7 +51,7 @@
   $effect(() => {
     if (!visible) return;
     const mine = ++latest;
-    load()
+    load(chosen)
       .then((i) => {
         if (mine !== latest) return;
         insights = i;
@@ -39,41 +62,79 @@
       });
   });
 
-  const ISSUES = {
-    exposure: "critique.issue.exposure",
-    focus: "critique.issue.focus",
-    composition: "critique.issue.composition",
-    noise: "critique.issue.noise",
-    colour: "critique.issue.colour",
-    horizon: "critique.issue.horizon",
-    light: "critique.issue.light",
-    timing: "critique.issue.timing",
-    other: "insights.other",
-    overexposed: "critique.issue.overexposed",
-    underexposed: "critique.issue.underexposed",
-    missed_focus: "critique.issue.missed_focus",
-    motion_blur: "critique.issue.motion_blur",
-    subject_placement: "critique.issue.subject_placement",
-    subject_cut_off: "critique.issue.subject_cut_off",
-    busy_background: "critique.issue.busy_background",
-  } as const satisfies Record<Issue, MessageKey>;
+  const STYLES: readonly CriticPreset[] = [
+    "professional",
+    "amateur",
+    "beginner",
+    "backup",
+  ];
 
-  const percent = (share: number) => `${Math.round(share * 100)}%`;
-  const critiques = (count: number) => t("count.critiques", { count });
-  const quarterLabel = (q: string) => q.replace("-", " ");
+  /** The styles to choose from: those with critiques, and the one shown. */
+  const styles = $derived.by(() => {
+    if (!insights) return [];
+    const { style: shown, styles: found } = insights;
+    return STYLES.flatMap((value) => {
+      const count = found.find((s) => s.style === value)?.critiques ?? 0;
+      if (count === 0 && value !== shown) return [];
+      return {
+        value,
+        label: t(`critic.preset.${value}`),
+        title: t("count.critiques", { count }),
+      };
+    });
+  });
 
-  /** In words, for a slope in rating points per year. */
-  function slopeText(slope: number): string {
-    const points = Math.abs(slope).toFixed(1);
-    if (Math.abs(slope) < 0.1) return t("insights.steady");
-    return slope > 0
-      ? t("insights.rising", { points })
-      : t("insights.falling", { points });
+  /** The highest and the lowest rated photos, under names that fit. */
+  const rows = $derived.by(() => {
+    if (!insights) return [];
+    const { style, highest, lowest } = insights;
+    const backup = style === "backup";
+    const row = (id: string, name: string, photos: RatedPhoto[]) => ({
+      id,
+      name,
+      photos: photos.map(({ photo_id: id, rating, summary }): ExamplePhoto => ({
+        id,
+        rating,
+        summary,
+      })),
+    });
+    return [
+      row("highest", t(backup ? "insights.keep" : "insights.highest"), highest),
+      row("lowest", t(backup ? "insights.couldGo" : "insights.lowest"), lowest),
+    ].filter((r) => r.photos.length > 0);
+  });
+
+  /** What the critique in the style shown says about a photo. */
+  async function critique(photoId: number) {
+    const all = (await critiques?.(photoId)) ?? [];
+    return all.find((c) => c.style === insights?.style) ?? null;
+  }
+
+  function shrink() {
+    enlarged?.from.focus({ preventScroll: true });
+    enlarged = null;
+  }
+
+  function toLibrary(photoId: number) {
+    enlarged = null;
+    onphoto?.(photoId);
   }
 </script>
 
 <div class="insights" data-testid="insights">
-  <h2>{t("insights.title")}</h2>
+  <div class="top">
+    <h2>{t("insights.title")}</h2>
+    {#if styles.length > 1}
+      <FilterChoice
+        label={t("insights.style")}
+        options={styles}
+        bind:value={
+          () => chosen ?? insights!.style, (style) => (chosen = style)
+        }
+        testid="insights-style"
+      />
+    {/if}
+  </div>
   <!-- A failure while drawing shows instead of a page stuck loading. -->
   <svelte:boundary>
     {#if error}
@@ -83,7 +144,11 @@
     {:else if insights.critiques === 0}
       <div class="empty" data-testid="insights-empty">
         <p class="muted">
-          {t("insights.empty")}
+          {insights.styles.length > 0
+            ? t("insights.emptyStyle", {
+                style: t(`critic.preset.${insights.style}`),
+              })
+            : t("insights.empty")}
         </p>
         {#if onsettings}
           <button class="primary" onclick={onsettings}
@@ -107,8 +172,13 @@
         <div class="tile">
           <span class="label">{t("insights.average")}</span>
           <span class="big" data-testid="insights-rating">
-            {insights.weighted_rating?.toFixed(1) ?? "–"}
+            {t("insights.outOf10", {
+              rating: insights.weighted_rating?.toFixed(1) ?? "–",
+            })}
           </span>
+          {#if insights.style === "backup"}
+            <span class="muted">{t("insights.backupScale")}</span>
+          {/if}
           <span class="muted"
             >{t("insights.recent", {
               mean: insights.mean_rating?.toFixed(1) ?? "–",
@@ -120,150 +190,41 @@
       {#if insights.critiques < insights.min_critiques}
         <p class="muted note" data-testid="insights-few">
           {t("insights.few", {
-            critiques: critiques(insights.critiques),
+            critiques: t("count.critiques", { count: insights.critiques }),
             min: insights.min_critiques,
           })}
         </p>
       {/if}
 
-      {#if insights.with_issues === 0}
-        <p class="muted note" data-testid="insights-no-issues">
-          {t("insights.noIssues")}
-        </p>
-      {:else}
-        {#if insights.advice.length > 0}
-          <section data-testid="insights-advice">
-            <h3>{t("insights.workOn")}</h3>
-            <ul class="advice">
-              {#each insights.advice as item (item.issue)}
-                <li data-testid={`insights-advice-${item.issue}`}>
-                  <h4>{item.title}</h4>
-                  <p>{item.text}</p>
-                  <p class="muted note">{item.evidence}</p>
-                  <div class="examples">
-                    {#each item.examples as id (id)}
-                      <img
-                        src={imageSrc(id)}
-                        alt={t("insights.example", {
-                          issue: t(ISSUES[item.issue]),
-                        })}
-                        loading="lazy"
-                      />
-                    {/each}
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-
-        <section>
-          <h3>{t("insights.recurring")}</h3>
-          <p class="muted note">
-            {t("insights.share", {
-              critiques: critiques(insights.with_issues),
-              count: Math.round(insights.half_life_days / 30.4),
-            })}
+      <!-- How much a photo is worth keeping names no problems. -->
+      {#if insights.style !== "backup"}
+        {#if insights.with_issues === 0}
+          <p class="muted note" data-testid="insights-no-issues">
+            {t("insights.noIssues")}
           </p>
-          {#if insights.issues.length === 0}
-            <p class="muted" data-testid="insights-none">
-              {t("insights.none")}
-            </p>
-          {/if}
-          <ul class="issues">
-            {#each insights.issues as issue (issue.issue)}
-              <li data-testid={`insights-issue-${issue.issue}`}>
-                <div class="head">
-                  <span class="name">{t(ISSUES[issue.issue])}</span>
-                  <div class="track" aria-hidden="true">
-                    <span
-                      class="bar"
-                      style:width={`${Math.round(issue.weighted_share * 100)}%`}
-                    ></span>
-                  </div>
-                  <span class="value"
-                    >{percent(issue.weighted_share)}
-                    <span class="muted"
-                      >({issue.count.toLocaleString(i18n.language)})</span
-                    ></span
-                  >
-                </div>
-                <div class="examples">
-                  {#each issue.examples as id (id)}
-                    <img
-                      src={imageSrc(id)}
-                      alt={t("insights.example", {
-                        issue: t(ISSUES[issue.issue]),
-                      })}
-                      loading="lazy"
-                      data-testid="insights-example"
-                    />
-                  {/each}
-                </div>
-              </li>
-            {/each}
-          </ul>
-        </section>
-
-        {#if insights.habits.length > 0}
-          <section>
-            <h3>{t("insights.habits")}</h3>
-            <ul class="habits">
-              {#each insights.habits as habit (`${habit.issue}-${habit.setting}-${habit.label}`)}
-                <li data-testid="insights-habit">
-                  <T
-                    key="insights.habit"
-                    params={{
-                      issue: t(ISSUES[habit.issue]),
-                      lift: habit.lift.toFixed(1),
-                      label: habit.label,
-                    }}
-                  />
-                  <span class="muted"
-                    >{t("insights.habitDetail", {
-                      share: percent(habit.share),
-                      photos: t("count.photos", { count: habit.critiques }),
-                      baseline: percent(habit.baseline),
-                    })}</span
-                  >
-                </li>
-              {/each}
-            </ul>
-          </section>
+        {:else}
+          <Problems
+            {insights}
+            {imageSrc}
+            onenlarge={(photo) => (enlarged = photo)}
+          />
         {/if}
       {/if}
 
-      {#if insights.trend.length > 0}
-        <section data-testid="insights-trend">
-          <h3>{t("insights.trend")}</h3>
-          <div class="quarters">
-            {#each insights.trend as q (q.quarter)}
-              <div
-                class="quarter"
-                title={t("insights.quarterTitle", {
-                  critiques: critiques(q.critiques),
-                  rating: q.mean_rating.toFixed(1),
-                })}
-              >
-                <span class="value">{q.mean_rating.toFixed(1)}</span>
-                <span class="column" aria-hidden="true">
-                  <span class="fill" style:height={`${q.mean_rating * 10}%`}
-                  ></span>
-                </span>
-                <span class="muted">{quarterLabel(q.quarter)}</span>
-              </div>
-            {/each}
-          </div>
-          {#if insights.trend_slope !== null}
-            <p class="note" data-testid="insights-slope">
-              {slopeText(insights.trend_slope)}
-            </p>
-          {:else}
-            <p class="muted note">
-              {t("insights.trendLater")}
-            </p>
-          {/if}
+      {#each rows as row (row.id)}
+        <section data-testid={`insights-${row.id}`}>
+          <h3>{row.name}</h3>
+          <PhotoRow
+            name={row.name}
+            photos={row.photos}
+            {imageSrc}
+            onenlarge={(photo) => (enlarged = photo)}
+          />
         </section>
+      {/each}
+
+      {#if insights.trend.length > 0}
+        <RatingTrend {insights} />
       {/if}
     {/if}
     {#snippet failed(e)}
@@ -273,6 +234,17 @@
     {/snippet}
   </svelte:boundary>
 </div>
+{#if enlarged && visible}
+  <EnlargedPhoto
+    name={enlarged.name}
+    photos={enlarged.photos}
+    at={enlarged.at}
+    {imageSrc}
+    {critique}
+    onclose={shrink}
+    onlibrary={toLibrary}
+  />
+{/if}
 
 <style>
   .insights {
@@ -280,6 +252,13 @@
     flex-direction: column;
     gap: 1.2rem;
     max-width: 72rem;
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1.2rem;
   }
 
   .empty {
@@ -293,33 +272,18 @@
     font-size: 1.05rem;
   }
 
-  h3 {
+  /* Also of the sections in components of their own. */
+  .insights :global(h3) {
     font-size: 0.95rem;
     margin-bottom: 0.4rem;
   }
 
-  p {
+  .insights :global(p) {
     margin: 0;
   }
 
-  .note {
+  .insights :global(.note) {
     font-size: 0.85rem;
-  }
-
-  .advice li {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.8rem 1rem;
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
-    border-radius: var(--radius);
-    background: var(--surface);
-  }
-
-  h4 {
-    margin: 0;
-    font-size: 0.95rem;
   }
 
   .tiles {
@@ -351,112 +315,5 @@
 
   .tile .muted {
     font-size: 0.85rem;
-  }
-
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.9rem;
-  }
-
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-  }
-
-  .name {
-    width: 9rem;
-    flex: none;
-    font-weight: 500;
-  }
-
-  .track {
-    flex: 1;
-    height: 0.6rem;
-    min-width: 4rem;
-    border-radius: 4px;
-    background: var(--surface-2);
-    overflow: hidden;
-  }
-
-  .bar {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-  }
-
-  .value {
-    flex: none;
-    min-width: 5rem;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .examples {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin-top: 0.5rem;
-  }
-
-  .examples img {
-    width: 5.5rem;
-    height: 5.5rem;
-    object-fit: cover;
-    border-radius: 4px;
-    background: var(--surface-2);
-  }
-
-  .habits {
-    gap: 0.5rem;
-    font-size: 0.9rem;
-  }
-
-  .quarters {
-    display: flex;
-    align-items: flex-end;
-    gap: 0.6rem;
-    overflow-x: auto;
-    padding-bottom: 0.3rem;
-  }
-
-  .quarter {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 3.4rem;
-    font-size: 0.8rem;
-  }
-
-  .quarter .value {
-    min-width: 0;
-    text-align: center;
-  }
-
-  .column {
-    display: flex;
-    align-items: flex-end;
-    width: 1.6rem;
-    height: 6rem;
-    border-radius: 4px;
-    background: var(--surface-2);
-    overflow: hidden;
-  }
-
-  .fill {
-    display: block;
-    width: 100%;
-    background: var(--accent);
-  }
-
-  @media (max-width: 40rem) {
-    .name {
-      width: 6rem;
-    }
   }
 </style>
