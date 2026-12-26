@@ -144,6 +144,14 @@ processed one at a time; each photo is catalogued as soon as it is
 copied
 (:doc:`ADR-0012 </architecture/decisions/0012-continuous-import-pipeline>`).
 
+AI models are loaded on first use and leave memory a minute after their
+last (``app/src/models/loaded.rs``); the text encoder, which series need once
+per start, leaves at once. On macOS the bundle also sets
+``MallocLargeCache=0`` (``src-tauri/Info.plist``), because the system's
+allocator otherwise keeps the freed blocks and they count as the app's
+memory. The two together took the app from 543 MB to 59 MB shortly after a
+start.
+
 Photo analysis (scores, hashes, AI models) is a queue of analyzers run over
 every photo's preview, with results stored per analyzer version; photos on
 screen go first

@@ -116,12 +116,15 @@ impl TextSearch {
     }
 
     /// Embeddings of `texts`, or `None` when the text model is not
-    /// downloaded or fails.
+    /// downloaded or fails. For texts encoded once: the model (half a
+    /// gigabyte) leaves memory again.
     pub fn encode_all(&self, texts: &[&str]) -> Option<Vec<Embedding>> {
         if self.model.unavailable().is_some() || !self.model.available() {
             return None;
         }
-        texts.iter().map(|t| self.encode_text(t).ok()).collect()
+        let embeddings = texts.iter().map(|t| self.encode_text(t).ok()).collect();
+        self.model.release();
+        embeddings
     }
 
     /// Photos matching `text`, best first.
@@ -236,6 +239,17 @@ mod tests {
             .store_analysis(id, ClipAnalyzer::ID, &json!({ "embedding": e.encode() }))
             .unwrap();
         id
+    }
+
+    #[test]
+    fn encoding_texts_once_leaves_no_model_in_memory() {
+        let s = setup();
+        install(&s.store, CLIP_TEXT);
+        assert_eq!(s.search.encode_all(&["cat", "dog"]).unwrap().len(), 2);
+        assert!(!s.search.model.in_memory());
+        // A search keeps it for the next one.
+        s.search.encode_text("cat").unwrap();
+        assert!(s.search.model.in_memory());
     }
 
     #[test]

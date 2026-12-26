@@ -18,6 +18,10 @@ use crate::ports::inference::{InferenceEngine, Model, ModelSource, ProviderChoic
 use crate::ports::models::{FetchError, ModelFile, ModelSpec, ModelStore};
 use crate::ports::settings::SettingsStore;
 
+mod loaded;
+use loaded::InMemory;
+pub use loaded::LoadedModel;
+
 /// How often download progress is sent.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -202,89 +206,6 @@ pub fn catalog() -> Vec<ModelSpec> {
     ]
 }
 
-/// A model loaded on first use and again when the provider setting
-/// changes, shared by the threads that run it.
-pub struct LoadedModel {
-    models: Arc<ModelService>,
-    engine: Arc<dyn InferenceEngine>,
-    settings: Arc<dyn SettingsStore>,
-    id: &'static str,
-    file: &'static str,
-    loaded: Mutex<Option<(ProviderChoice, Arc<dyn Model>)>>,
-}
-
-impl fmt::Debug for LoadedModel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LoadedModel")
-            .field("id", &self.id)
-            .finish_non_exhaustive()
-    }
-}
-
-impl LoadedModel {
-    /// `file` of model `id`.
-    pub fn new(
-        models: Arc<ModelService>,
-        engine: Arc<dyn InferenceEngine>,
-        settings: Arc<dyn SettingsStore>,
-        id: &'static str,
-        file: &'static str,
-    ) -> Self {
-        Self {
-            models,
-            engine,
-            settings,
-            id,
-            file,
-            loaded: Mutex::new(None),
-        }
-    }
-
-    /// Whether the model is downloaded and this machine can run models.
-    pub fn available(&self) -> bool {
-        self.models.files(self.id).is_some() && self.unavailable().is_none()
-    }
-
-    /// Why no model can run on this machine, or `None`.
-    pub fn unavailable(&self) -> Option<String> {
-        self.engine.unavailable()
-    }
-
-    /// The paths of the model's files, if downloaded.
-    pub fn files(&self) -> Option<HashMap<String, PathBuf>> {
-        self.models.files(self.id)
-    }
-
-    pub fn get(&self) -> Result<Arc<dyn Model>, String> {
-        let choice = self
-            .settings
-            .load_settings()
-            .map_err(|e| e.to_string())?
-            .ai
-            .provider;
-        let mut loaded = self.loaded.lock().expect("model lock");
-        if let Some((c, model)) = loaded.as_ref()
-            && *c == choice
-        {
-            return Ok(Arc::clone(model));
-        }
-        let files = self
-            .models
-            .files(self.id)
-            .ok_or_else(|| format!("the model `{}` is not downloaded", self.id))?;
-        let path = files
-            .get(self.file)
-            .ok_or_else(|| format!("the model `{}` has no `{}`", self.id, self.file))?;
-        let model: Arc<dyn Model> = Arc::from(
-            self.engine
-                .load(ModelSource::File(path), choice)
-                .map_err(|e| e.to_string())?,
-        );
-        *loaded = Some((choice, Arc::clone(&model)));
-        Ok(model)
-    }
-}
-
 /// A model's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -358,6 +279,7 @@ pub struct ModelService {
     events: Arc<dyn EventSink>,
     downloads: Mutex<HashMap<String, Download>>,
     failures: Mutex<HashMap<String, String>>,
+    in_memory: Arc<InMemory>,
 }
 
 impl fmt::Debug for ModelService {
@@ -378,6 +300,7 @@ impl ModelService {
             events,
             downloads: Mutex::new(HashMap::new()),
             failures: Mutex::new(HashMap::new()),
+            in_memory: Arc::default(),
         }
     }
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Merged into the app's Info.plist by the Tauri bundler. -->
+  <key>LSEnvironment</key>
+  <dict>
+    <!-- macOS's allocator keeps large freed blocks for itself, and they
+         count as the app's memory: an AI model that was let go still took
+         hundreds of megabytes. 0 returns them to the system at once. Read
+         when the process starts, so it cannot be set from inside. -->
+    <key>MallocLargeCache</key>
+    <string>0</string>
+  </dict>
+</dict>
+</plist>
