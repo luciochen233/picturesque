@@ -60,7 +60,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let path = args
         .first()
-        .expect("usage: bench_inference <model.onnx> [runs] [input] [shape]");
+        .expect("usage: bench_inference <model.onnx> [runs] [input] [shape] [keep]");
     let runs: usize = args.get(1).map_or(50, |r| r.parse().expect("runs"));
     let name = args.get(2).map_or("image", String::as_str);
     let shape: Vec<usize> = args
@@ -71,7 +71,12 @@ fn main() {
         .collect();
     let len = shape.iter().product();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let engine = OrtEngine::new(threads);
+    let mut engine = OrtEngine::new(threads);
+    // Like the app: the second run of the benchmark loads what the first
+    // one prepared, from beside the model file.
+    if args.get(4).is_some_and(|a| a == "keep") {
+        engine = engine.keeping_prepared_models();
+    }
     let inputs: Vec<Vec<f32>> = (0..runs.min(8) as u64).map(|s| input(len, s)).collect();
 
     println!(

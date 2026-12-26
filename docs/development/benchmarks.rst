@@ -20,8 +20,9 @@ runs it repeatedly on fixed pseudo-random inputs and reports:
        ~/.local/share/io.github.denyszorinets.picturesque/models/clip-image/v1/visual/model.onnx 50
 
 Arguments: the model, the number of runs (default 50), the input name
-(default ``image``) and its shape (default ``1x3x224x224``, the CLIP image
-encoder). On Linux the example loads ``target/release/libonnxruntime.so``
+(default ``image``), its shape (default ``1x3x224x224``, the CLIP image
+encoder) and ``keep``, to keep what Core ML prepared beside the model file as
+the app does: run it twice to see the first and the later load times. On Linux the example loads ``target/release/libonnxruntime.so``
 (:doc:`/architecture/decisions/0015-onnx-runtime-loaded-at-first-use`).
 
 Using the GPU in the devcontainer
@@ -138,6 +139,62 @@ With ViT-L/14 the CPU analyzes a 10,000-photo library in about an hour in
 the background, so a working GPU provider is worth having. On the Radeon
 780M, WebGPU is about 1.4 times as fast for CLIP; the small face detector
 is faster on the CPU.
+
+On an Apple M1 Max (32 GPU cores, 10 CPU threads, macOS 27.3):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Model
+     - Provider
+     - Load
+     - Mean
+     - Max Δ vs CPU
+   * - CLIP ViT-L/14 image encoder
+     - CPU
+     - 0.8 s
+     - 285 ms
+     - —
+   * -
+     - WebGPU
+     - 0.4 s
+     - 96 ms
+     - 1.2 × 10⁻⁶
+   * -
+     - Core ML
+     - 15.5 s, then 0.6 s (kept)
+     - 34 ms
+     - 6 × 10⁻⁷
+   * - YuNet face detector (640 × 640)
+     - CPU
+     - 14 ms
+     - 11.2 ms
+     - —
+   * -
+     - WebGPU
+     - 88 ms
+     - 6.7 ms
+     - 2 × 10⁻⁷
+   * -
+     - Core ML
+     - 0.2 s
+     - 2.3 ms
+     - 4 × 10⁻⁷
+   * - SFace face signatures (112 × 112)
+     - CPU
+     - 26 ms
+     - 5.9 ms
+     - —
+   * -
+     - WebGPU
+     - 30 ms
+     - 33.8 ms
+     - 3 × 10⁻⁶
+   * -
+     - Core ML
+     - 1.5 s, then 0.3 s (kept)
+     - 10.4 ms
+     - 2.4 × 10⁻⁵
 
 In the app
 ~~~~~~~~~~

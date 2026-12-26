@@ -82,6 +82,65 @@ fn coreml_image_projection_matches_cpu_without_fallback() {
     }
 }
 
+/// The second load reads what the first one kept, a damaged copy is not a
+/// reason to leave Core ML, and all give the CPU's results.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn coreml_keeps_prepared_models_beside_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("model.onnx");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/onnx/tiny_clip.onnx");
+    std::fs::copy(fixture, &path).unwrap();
+    let engine = OrtEngine::new(2).keeping_prepared_models();
+    let run = |choice| {
+        let model = engine.load(ModelSource::File(&path), choice).unwrap();
+        assert_eq!(model.fallback(), None);
+        let pixels = vec![0.5; 3 * 224 * 224];
+        let out = model
+            .run(vec![Tensor::f32("image", &[1, 3, 224, 224], pixels)])
+            .unwrap();
+        (model.provider(), out[0].as_f32().unwrap().to_vec())
+    };
+    let find = |name: &str| -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        let mut dirs = vec![tmp.path().join(".coreml")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                if entry.file_name() == name {
+                    found.push(entry.path());
+                } else if entry.path().is_dir() {
+                    dirs.push(entry.path());
+                }
+            }
+        }
+        found
+    };
+    let (_, expected) = run(ProviderChoice::Cpu);
+    assert!(!tmp.path().join(".coreml").exists());
+    let check = || {
+        let (provider, actual) = run(ProviderChoice::CoreMl);
+        assert_eq!(provider, Provider::CoreMl);
+        for (got, want) in actual.iter().zip(&expected) {
+            assert!((got - want).abs() <= 1e-3 * want.abs().max(1.0));
+        }
+    };
+
+    check();
+    let compiled = find("compiled_model.mlmodelc");
+    assert!(!compiled.is_empty());
+    assert!(find("Manifest.json").is_empty());
+    let made = |path: &Path| std::fs::metadata(path).unwrap().created().unwrap();
+    let first = made(&compiled[0]);
+    check();
+    assert_eq!(made(&compiled[0]), first);
+
+    for entry in std::fs::read_dir(&compiled[0]).unwrap().flatten() {
+        let path = entry.path();
+        let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
+    }
+    check();
+}
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 #[ignore = "needs the real CLIP model (PICTURESQUE_CLIP_MODEL) and Core ML hardware"]

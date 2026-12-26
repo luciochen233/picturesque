@@ -57,7 +57,9 @@ impl StandardSessions {
     ) -> Self {
         Self {
             model_store: Arc::new(crate::models::HttpModelStore::new(data_dir.join("models"))),
-            inference: Arc::new(crate::inference::OrtEngine::for_background()),
+            inference: Arc::new(
+                crate::inference::OrtEngine::for_background().keeping_prepared_models(),
+            ),
             geocoder: Arc::new(crate::geocode::GeoNamesGeocoder::default()),
             data_dir,
             cache_dir,

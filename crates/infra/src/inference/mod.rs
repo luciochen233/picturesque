@@ -11,8 +11,11 @@
 //! tests. Sessions are therefore created one at a time, and models on GPU
 //! providers run one at a time (the GPU is shared anyway).
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod prepared;
 mod runtime;
 
+use std::path::Path;
 use std::sync::Mutex;
 
 use ort::ep::{self, ExecutionProviderDispatch};
@@ -68,6 +71,8 @@ fn gpu_lock(provider: Provider) -> Option<std::sync::MutexGuard<'static, ()>> {
 pub struct OrtEngine {
     /// Threads per session for CPU work.
     threads: usize,
+    /// Whether Core ML's prepared models are kept beside the model files.
+    keep_prepared: bool,
 }
 
 impl OrtEngine {
@@ -75,7 +80,16 @@ impl OrtEngine {
     pub fn new(threads: usize) -> Self {
         Self {
             threads: threads.max(1),
+            keep_prepared: false,
         }
+    }
+
+    /// Keeps what Core ML makes of each model file in a folder beside it,
+    /// so that only the first load is slow. Other providers have nothing to
+    /// keep.
+    pub fn keeping_prepared_models(mut self) -> Self {
+        self.keep_prepared = true;
+        self
     }
 
     /// Half the cores, like background analysis, so the UI stays responsive.
@@ -88,6 +102,31 @@ impl OrtEngine {
         runtime::ensure()?;
         let _creating = CREATING.lock().unwrap_or_else(|e| e.into_inner());
         let _gpu = gpu_lock(provider);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if provider == Provider::CoreMl
+            && self.keep_prepared
+            && let ModelSource::File(path) = model
+            && let Ok(prepared) = prepared::Prepared::of(path, &made_by())
+        {
+            match self.create(model, provider, Some(prepared.dir())) {
+                Ok(session) => {
+                    prepared.keep();
+                    return Ok(session);
+                }
+                // A damaged folder or a full disk must not cost the GPU.
+                Err(_) => prepared.discard(),
+            }
+        }
+        self.create(model, provider, None)
+    }
+
+    /// `prepared`: where Core ML keeps the prepared model.
+    fn create(
+        &self,
+        model: ModelSource<'_>,
+        provider: Provider,
+        prepared: Option<&Path>,
+    ) -> Result<Session, String> {
         let mut builder = Session::builder()
             .and_then(|b| b.with_intra_threads(self.threads).map_err(Into::into))
             .map_err(|e| e.to_string())?;
@@ -99,13 +138,21 @@ impl OrtEngine {
                 .with_disabled_optimizers("MatMulAddFusion")
                 .map_err(|e| e.to_string())?;
         }
-        if let Some(dispatch) = dispatch(provider) {
+        if let Some(dispatch) = dispatch(provider, prepared) {
             builder = builder
                 .with_execution_providers([dispatch.error_on_failure()])
                 .map_err(|e| e.to_string())?;
         }
         commit(&mut builder, model)
     }
+}
+
+/// What a prepared model depends on besides the model: the runtime's build,
+/// and the options of [`dispatch`] and [`OrtEngine::create`] (raise the
+/// number when they change).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn made_by() -> String {
+    format!("{} | options 1", ort::info())
 }
 
 fn commit(builder: &mut SessionBuilder, model: ModelSource<'_>) -> Result<Session, String> {
@@ -118,7 +165,11 @@ fn commit(builder: &mut SessionBuilder, model: ModelSource<'_>) -> Result<Sessio
 
 /// The execution provider for `provider`; `None` for plain CPU and for
 /// providers this build lacks (callers check `GPU_PROVIDERS` first).
-fn dispatch(provider: Provider) -> Option<ExecutionProviderDispatch> {
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    allow(unused_variables)
+)]
+fn dispatch(provider: Provider, prepared: Option<&Path>) -> Option<ExecutionProviderDispatch> {
     match provider {
         Provider::Cpu => None,
         #[cfg(windows)]
@@ -128,11 +179,14 @@ fn dispatch(provider: Provider) -> Option<ExecutionProviderDispatch> {
         // while compiling an image model's inner-product layer on macOS 27.2.
         // MLProgram supports Core ML acceleration on macOS 12 and later;
         // unsupported systems retain the normal session-error CPU fallback.
-        Provider::CoreMl => Some(
-            ep::CoreML::default()
-                .with_model_format(ep::coreml::ModelFormat::MLProgram)
-                .build(),
-        ),
+        Provider::CoreMl => {
+            let mut coreml =
+                ep::CoreML::default().with_model_format(ep::coreml::ModelFormat::MLProgram);
+            if let Some(dir) = prepared {
+                coreml = coreml.with_model_cache_dir(dir.display());
+            }
+            Some(coreml.build())
+        }
         #[cfg(any(
             all(target_os = "linux", target_arch = "x86_64"),
             all(target_os = "macos", target_arch = "aarch64")

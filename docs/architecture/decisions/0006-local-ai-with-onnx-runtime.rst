@@ -179,6 +179,17 @@ Follow-up
   Other providers retain their optimizations, and reported initialization
   errors still fall back to CPU. A regression test requires Core ML without
   fallback and compares file- and memory-loaded image models with CPU.
+- What Core ML makes of a model file is kept (``ModelCacheDirectory``), since
+  compiling CLIP takes about 15 s at every start. ONNX Runtime does not
+  notice a changed model, uses a folder it was interrupted in, and stores the
+  weights twice (`onnxruntime#33566
+  <https://github.com/microsoft/onnxruntime/issues/33566>`_), so
+  ``inference::prepared`` gives each model file a folder beside it, named
+  after the file's size and time, the runtime's build and our options; uses
+  it only when it was marked complete; and deletes the second copy. When no
+  session can be created from it, the folder is discarded and the model is
+  prepared without one. It lies beside the model, not in the cache folder,
+  so that removing or updating a model removes it too.
 - On Linux and Windows x86-64, the runtime is loaded at first use after a processor
   check, so the app starts on processors without AVX2
   (:doc:`ADR-0015 <0015-onnx-runtime-loaded-at-first-use>`, :issue:`154`).

@@ -52,6 +52,12 @@ work on your hardware (for example, no Vulkan driver) is detected. If the
 chosen provider fails, models **fall back to the CPU** and the reason is
 shown. Changing the choice takes effect for models loaded afterwards.
 
+Core ML prepares each model for your Mac the first time it is used, which
+takes about 15 seconds for the CLIP image encoder. The result is kept in a
+hidden folder (``.coreml``) beside the model, and later starts take under a
+second. It needs about as much disk space again as the model, is made anew
+when the model or the AI runtime changes, and is deleted with the model.
+
 .. _features-ai-models:
 
 Models
@@ -70,7 +76,8 @@ offered has a license that allows its use in a GPL-3.0 application.
   takes longer fails and can be retried.
 - After that, models are used **offline**: Picturesque contacts the
   network only when you press Download.
-- **Cancel** stops a download; **Remove** deletes a model's files.
+- **Cancel** stops a download; **Remove** deletes a model's files, with
+  what Core ML prepared from them.
 - When a model is updated, the new version is downloaded next to the old
   one, which is then deleted. Results computed with the old version are
   recomputed.
