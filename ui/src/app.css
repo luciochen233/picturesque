@@ -181,6 +181,12 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* What it says still matters. */
+select:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 input,
 select {
   font: inherit;

@@ -2,6 +2,7 @@
 
 mod analysis;
 mod days;
+mod filters;
 mod groups;
 mod migrations;
 mod order;

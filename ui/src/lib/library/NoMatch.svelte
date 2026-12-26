@@ -15,13 +15,23 @@
 <div class="no-match">
   <p class="muted" data-testid="no-match">
     {#if filters.search}
-      {t("library.noMatchSearch", { search: filters.search })}
+      {t(
+        filters.chips.length > 1
+          ? "library.noMatchBoth"
+          : "library.noMatchSearch",
+        { search: filters.search },
+      )}
     {:else if opened && !filters.active}
       {t("views.empty")}
     {:else}
       {t("library.noMatch")}
     {/if}
   </p>
+  {#if filters.search}
+    <p class="muted hint" data-testid="no-match-hint">
+      {t("library.searchHint")}
+    </p>
+  {/if}
   {#if filters.active}
     <button onclick={() => filters.clear()} data-testid="no-match-clear"
       >{t("library.clearFilters")}</button
@@ -36,5 +46,13 @@
     flex-direction: column;
     align-items: center;
     gap: 0.6rem;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .hint {
+    font-size: 0.9rem;
   }
 </style>

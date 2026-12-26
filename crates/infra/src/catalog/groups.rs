@@ -4,8 +4,9 @@ use picturesque_app::library::{PhotoGroup, PhotoQuery};
 use picturesque_app::ports::catalog::CatalogError;
 use rusqlite::{Connection, params_from_iter};
 
+use super::filters::filters;
 use super::order::Order;
-use super::query::{DAY_SQL, GROUP_START_SQL, PAGE_FROM, RUN_SQL, filters, where_sql};
+use super::query::{DAY_SQL, GROUP_START_SQL, PAGE_FROM, RUN_SQL, where_sql};
 use super::{SqliteCatalog, storage};
 
 /// One row per series and per photo without one, in the order of

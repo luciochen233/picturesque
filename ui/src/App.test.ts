@@ -76,6 +76,7 @@ vi.mock("./lib/api", async (importOriginal) => {
         places: [],
         flags: [],
         auto_picked: 0,
+        suggested_rejects: [],
         ratings: [0, 0, 0, 0, 0, 0],
         series: 0,
         series_undecided: 0,

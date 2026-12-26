@@ -12,7 +12,8 @@ use picturesque_core::photo::PhotoId;
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, params, params_from_iter};
 
-use super::query::{FROM, filters, where_sql};
+use super::filters::filters;
+use super::query::{FROM, where_sql};
 use super::{SqliteCatalog, storage};
 
 /// At most this many people are listed for a filter.

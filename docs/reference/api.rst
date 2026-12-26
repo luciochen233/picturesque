@@ -105,10 +105,26 @@ Commands
    (photos without a critique never match), ``hide_closed_eyes: true`` hides photos where
    someone important has closed eyes, and ``people`` keeps only photos with
    (``true``) or without (``false``) faces. ``auto_picked: true`` keeps
-   auto-picked photos (:ref:`features-library-auto-pick`); with ``flags``,
-   photos matching either. ``best_only: true`` hides photos that are
+   auto-picked photos (:ref:`features-library-auto-pick`), and
+   ``suggested_rejects`` (``["duplicate", "blurred"]``) those suggested for
+   rejection for any of these reasons; with ``flags``, photos matching any
+   of the three. ``best_only: true`` hides photos that are
    in a series but not its best photo. ``photo_ids`` (at most 1000) limits
    the result to those photos.
+
+   ``series`` keeps photos in a series (``"in_series"``) or in none
+   (``"single"``), or the series with a photo that is neither picked nor
+   rejected (``"undecided"``) or without one (``"decided"``).
+   ``projects`` (ids) keeps photos that are in every one of these projects,
+   and ``no_project: true`` those in none, suggested ones included.
+
+   ``faces``, ``iso``, ``shutter`` (seconds), ``aperture`` (the f-number)
+   and ``focal_length`` (mm) are ranges such as ``{ "min": 400, "max": 1600 }``,
+   both ends included; leave one out to keep it open. The last three leave
+   room for how cameras round: 10% for ``shutter`` (1/64 s is 1/60 s), 3% for
+   ``aperture`` and 0.5 mm for ``focal_length``. Photos without the setting
+   never match; ``faces`` is 0 before the face models ran.
+
    ``collapse_series: true`` lists one photo per series: the user's chosen
    best photo if it matches the other filters, else the best-ranked
    matching one. Series listed in ``expanded_series`` (by ``series_id``)
@@ -122,7 +138,9 @@ Commands
    ``has_raw``, ``has_image`` (both are ``true`` for a RAW+JPEG pair),
    ``file_name``, ``series_id`` (the first photo of its
    series, or ``null``), ``best_in_series``, ``series_size`` (0 when
-   in no series) and ``quality`` (the combined score,
+   in no series), ``stack_size`` (with ``collapse_series``, on the photo that
+   stands for its stack: how many photos of the stack match; else 0) and
+   ``quality`` (the combined score,
    :ref:`features-series-score`; ``null`` until analyzed), ``aesthetic``
    (0–1 or ``null``), ``eyes_closed`` (``true``/``false``, ``null`` when
    undecided), ``faces`` (count) and ``keeper`` (suggested by auto-pick;
@@ -132,7 +150,9 @@ Commands
    :ref:`features-library-suggested-rejects`).
    ``person`` (a person id from ``people``) keeps photos showing that
    person.
-   Facets include ``auto_picked``, the number of auto-picked photos.
+   Facets include ``auto_picked``, the number of auto-picked photos, and
+   ``suggested_rejects``, the number suggested for rejection per reason
+   (``[{ "value": "duplicate", "count": 28 }]``).
 
 ``people``
    Optional ``{ "filter": PhotoQuery }``. The people in the photos
@@ -181,7 +201,7 @@ Commands
    ``cover_id`` only its photos matching the filter. A project without a
    match is listed with 0 photos. The cover is the photo with the highest
    score, and a rejected one only when all are rejected.
-   ``query_photos`` with ``project`` lists the photos of a project.
+   ``query_photos`` with ``projects: [id]`` lists the photos of a project.
 
 ``create_project``
    ``{ "name": "Anna's wedding", "photo_ids": [7, 8], "whole_series": true }``.

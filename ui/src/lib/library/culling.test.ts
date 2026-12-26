@@ -31,6 +31,7 @@ function photo(
     series_size: 0,
     leaf_id: null,
     leaf_size: 0,
+    stack_size: 0,
     subject: null,
     pose: null,
     view: null,

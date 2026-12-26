@@ -9,7 +9,8 @@ use picturesque_core::photo::PhotoId;
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row, params, params_from_iter};
 
-use super::query::{DAY_SQL, PAGE_FROM, QUALITY_SQL, filters, where_sql};
+use super::filters::filters;
+use super::query::{DAY_SQL, PAGE_FROM, QUALITY_SQL, where_sql};
 use super::{SqliteCatalog, storage};
 
 /// SQL that keeps the photos `p` of the days from `from` to `to` (both

@@ -8,7 +8,7 @@ const photo = (over: Partial<PhotoSummary> = {}) =>
     series_id: 1,
     series_size: 9,
     leaf_size: 9,
-    best_in_series: true,
+    stack_size: 9,
     ...over,
   }) as PhotoSummary;
 const none = new Set<number>();
@@ -18,30 +18,44 @@ describe("stackOf", () => {
   it("counts every photo of a series stacked as a whole", () => {
     expect(stackOf(photo(), true, none)).toEqual({
       count: 9,
+      of: 9,
       total: 9,
       expanded: false,
     });
   });
 
   it("counts only what is behind the tile when leaves are stacked", () => {
-    expect(stackOf(photo({ leaf_size: 4 }), true, none)).toEqual({
+    const leaf = { leaf_size: 4, stack_size: 4 };
+    expect(stackOf(photo(leaf), true, none)).toEqual({
       count: 4,
+      of: 4,
       total: 9,
       expanded: false,
     });
     // Alone in its leaf: nothing is hidden behind it.
-    expect(stackOf(photo({ leaf_size: 1 }), true, none)).toBeNull();
+    const alone = { leaf_size: 1, stack_size: 1 };
+    expect(stackOf(photo(alone), true, none)).toBeNull();
   });
 
-  it("is on the best photo of an expanded series, to stack it again", () => {
+  it("counts only the photos that match the filters", () => {
+    const stack = stackOf(photo({ stack_size: 3 }), true, none);
+    expect(stack).toMatchObject({ count: 3, of: 9 });
+    // Only one matches: there is nothing to show behind it.
+    expect(stackOf(photo({ stack_size: 1 }), true, none)).toBeNull();
+  });
+
+  it("is on the best match of an expanded series, to stack it again", () => {
     expect(stackOf(photo(), true, open)?.expanded).toBe(true);
-    expect(stackOf(photo({ best_in_series: false }), true, open)).toBeNull();
+    // Also when the filters hide the best photo of all.
+    const match = { stack_size: 3, best_in_series: false };
+    expect(stackOf(photo(match), true, open)?.expanded).toBe(true);
+    expect(stackOf(photo({ stack_size: 0 }), true, open)).toBeNull();
   });
 
   it("is absent without stacking and outside series", () => {
     expect(stackOf(photo(), false, none)).toBeNull();
     expect(
-      stackOf(photo({ series_id: null, series_size: 0 }), true, none),
+      stackOf(photo({ series_id: null, stack_size: 0 }), true, none),
     ).toBeNull();
   });
 });

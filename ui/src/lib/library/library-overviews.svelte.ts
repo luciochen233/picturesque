@@ -41,7 +41,7 @@ export class LibraryOverviews {
     private readonly views: LibraryViews,
     /** Records a change of a project for undo. */
     record: (step: Step) => void,
-    /** Shows the photos of the opened project, which changed. */
+    /** Shows the photos again: those of a project changed. */
     private readonly refresh: () => void,
     /** Undoes exactly this step, for the Undo button of a notice. */
     undoStep: ((step: Step) => Promise<void>) | null = null,
@@ -52,6 +52,7 @@ export class LibraryOverviews {
       record,
       (project) => this.projectChanged(project),
       undoStep,
+      () => this.projectGone(),
     );
   }
 
@@ -83,7 +84,17 @@ export class LibraryOverviews {
   /** Projects changed, here or in the background. */
   projectsChanged(): void {
     if (this.projects.list !== null) this.loadProjects();
-    if (this.openProject()) this.refresh();
+    if (this.openProject() || this.byProject) this.refresh();
+  }
+
+  /** A project was deleted: its photos may be in none now. */
+  projectGone(): void {
+    if (this.byProject) this.refresh();
+  }
+
+  /** Whether the filters ask for the photos of a project, or in none. */
+  private get byProject(): boolean {
+    return !!this.query.projects || !!this.query.no_project;
   }
 
   /** The opened project as the list has it now; back to all projects when
@@ -100,9 +111,9 @@ export class LibraryOverviews {
 
   /** The photos of a project changed. */
   projectChanged(project: ProjectView): void {
-    if (this.openProject()?.id !== project.id) return;
-    this.views.project = project;
-    this.refresh();
+    const open = this.openProject()?.id === project.id;
+    if (open) this.views.project = project;
+    if (open || this.byProject) this.refresh();
   }
 
   private openProject(): ProjectView | null {

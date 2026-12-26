@@ -77,6 +77,8 @@ export class Projects {
     private readonly onchanged: (project: ProjectView) => void = () => {},
     /** Undoes exactly this step in that history, for the notice's Undo. */
     private readonly undoStep: ((step: Step) => Promise<void>) | null = null,
+    /** Called when a project was deleted. */
+    private readonly ongone: () => void = () => {},
   ) {}
 
   /** Loads the projects with their photos matching `filter` (by default
@@ -119,7 +121,7 @@ export class Projects {
             title: projectTitle(made),
             photos: t("count.photos", { count: made.photos }),
           }),
-        () => this.api.deleteProject(made.id),
+        () => this.drop(made.id),
         async () => this.changed(await this.api.restoreProject(made.id)),
       );
       return made;
@@ -163,7 +165,7 @@ export class Projects {
     const { id, suggested } = project;
     const title = projectTitle(project);
     const removed = await this.change("projects.failed.delete", async () => {
-      await this.api.deleteProject(id);
+      await this.drop(id);
       // Gone at once, and not only when the list is loaded again.
       this.list = this.list?.filter((p) => p.id !== id) ?? null;
       this.done(
@@ -172,7 +174,7 @@ export class Projects {
             ? t("projects.done.dismissed", { title })
             : t("projects.done.deleted", { title }),
         async () => this.changed(await this.api.restoreProject(id)),
-        () => this.api.deleteProject(id),
+        () => this.drop(id),
       );
       return true;
     });
@@ -233,6 +235,11 @@ export class Projects {
         });
       return null;
     }
+  }
+
+  private async drop(id: number): Promise<void> {
+    await this.api.deleteProject(id);
+    this.ongone();
   }
 
   private async put(

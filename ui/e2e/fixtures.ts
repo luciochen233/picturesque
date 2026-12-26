@@ -23,6 +23,11 @@ export interface Gear {
   lens?: string;
   /** Focal length in millimetres. */
   focal?: number;
+  /** Exposure time as a fraction of a second. */
+  shutter?: [numerator: number, denominator: number];
+  /** The f-number. */
+  aperture?: number;
+  iso?: number;
 }
 
 /** When and where a test photo was taken, written into its EXIF. */
@@ -48,17 +53,27 @@ function exifBlock(gear: Partial<Gear>, taken?: Taken): Buffer {
   if (gear.make) ifd0.push(ascii(0x010f, gear.make));
   if (gear.model) ifd0.push(ascii(0x0110, gear.model));
   const exif: Entry[] = [];
+  const rational = (tag: number, numerator: number, denominator: number) => {
+    const data = Buffer.alloc(8);
+    data.writeUInt32LE(numerator, 0);
+    data.writeUInt32LE(denominator, 4);
+    return { tag, type: 5, count: 1, data };
+  };
+  if (gear.shutter) exif.push(rational(0x829a, ...gear.shutter));
+  if (gear.aperture !== undefined)
+    exif.push(rational(0x829d, Math.round(gear.aperture * 10), 10));
+  if (gear.iso !== undefined) {
+    const data = Buffer.alloc(4);
+    data.writeUInt16LE(gear.iso, 0);
+    exif.push({ tag: 0x8827, type: 3, count: 1, data });
+  }
   if (taken) {
     const at = taken.at.replace("T", " ").replace(/-/g, ":");
     exif.push(ascii(0x9003, at));
     if (taken.offset) exif.push(ascii(0x9011, taken.offset));
   }
-  if (gear.focal !== undefined) {
-    const data = Buffer.alloc(8);
-    data.writeUInt32LE(Math.round(gear.focal * 10), 0);
-    data.writeUInt32LE(10, 4);
-    exif.push({ tag: 0x920a, type: 5, count: 1, data });
-  }
+  if (gear.focal !== undefined)
+    exif.push(rational(0x920a, Math.round(gear.focal * 10), 10));
   if (gear.lens) exif.push(ascii(0xa434, gear.lens));
   const gps: Entry[] = [];
   /** Degrees, minutes and seconds, as rationals. */
@@ -125,8 +140,8 @@ function exifBlock(gear: Partial<Gear>, taken?: Taken): Buffer {
 }
 
 /**
- * Like `jpeg(seed)`, with `gear` in its EXIF (make, model and, when given,
- * lens and focal length).
+ * Like `jpeg(seed)`, with `gear` in its EXIF: make, model and, when given,
+ * lens and settings.
  */
 export function jpegWithGear(seed: number, gear: Gear): Buffer {
   return withExif(seed, exifBlock(gear));

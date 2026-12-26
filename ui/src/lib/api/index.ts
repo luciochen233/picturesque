@@ -112,6 +112,8 @@ export type { PhotoPage } from "./generated/PhotoPage";
 export type { PhotoQuery } from "./generated/PhotoQuery";
 export type { PhotoSummary } from "./generated/PhotoSummary";
 export type { SuggestedReject } from "./generated/SuggestedReject";
+export type { NumberRange } from "./generated/NumberRange";
+export type { SeriesFilter } from "./generated/SeriesFilter";
 export type { PhotoSort } from "./generated/PhotoSort";
 export type { CameraKey } from "./generated/CameraKey";
 export type { SeriesEditView } from "./generated/SeriesEditView";

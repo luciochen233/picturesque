@@ -30,6 +30,7 @@ function photo(over: Partial<PhotoSummary> = {}): PhotoSummary {
     series_size: 1,
     leaf_id: null,
     leaf_size: 0,
+    stack_size: 0,
     subject: null,
     pose: null,
     view: null,
@@ -124,11 +125,22 @@ describe("Tile in a series", () => {
 
   it("counts what is behind it, and offers the whole series", () => {
     show(photo({ series_id: 1 }), {
-      stack: { count: 4, total: 9, expanded: false },
+      stack: { count: 4, of: 4, total: 9, expanded: false },
     });
     const stack = screen.getByTestId("stack-toggle");
     expect(stack).toHaveTextContent(/^4$/);
     expect(stack).toHaveAccessibleName("Show all 9 photos of this series");
+  });
+
+  it("says how many of a stack match the filters", () => {
+    show(photo({ series_id: 1 }), {
+      stack: { count: 3, of: 17, total: 17, expanded: false },
+    });
+    const stack = screen.getByTestId("stack-toggle");
+    expect(stack).toHaveTextContent(/^3 of 17$/);
+    expect(stack).toHaveAccessibleName(
+      "Show every photo of this series that matches the filters",
+    );
   });
 });
 

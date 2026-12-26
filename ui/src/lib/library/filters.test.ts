@@ -239,4 +239,69 @@ describe("Filters", () => {
     f.clear();
     expect(f.toQuery()).toEqual({});
   });
+
+  it("filters suggested rejects, series, projects and settings", () => {
+    const storage = memoryStorage();
+    const f = new Filters(storage);
+    f.toggleSuggested("duplicate");
+    f.toggleSuggested("blurred");
+    f.series = "decided";
+    f.project = { id: 4, title: "Norway" };
+    f.shooting = { iso: { min: 3200 }, focal_length: { min: 24, max: 70 } };
+    expect(f.toQuery()).toEqual({
+      suggested_rejects: ["duplicate", "blurred"],
+      series: "decided",
+      projects: [4],
+      iso: { min: 3200 },
+      focal_length: { min: 24, max: 70 },
+    });
+    expect(f.chips.map((c) => c.label)).toEqual([
+      "Near-duplicates",
+      "Blurred",
+      "Decided series",
+      "Project: Norway",
+      "ISO 3200 or higher",
+      "24 mm – 70 mm",
+    ]);
+    f.save();
+    expect(new Filters(storage).toQuery()).toEqual(f.toQuery());
+
+    f.chips.find((c) => c.label.startsWith("ISO"))!.clear();
+    expect(f.shooting).toEqual({ focal_length: { min: 24, max: 70 } });
+    f.chips[0]!.clear();
+    expect(f.suggested).toEqual(["blurred"]);
+    f.clear();
+    expect(f.toQuery()).toEqual({});
+    expect(f.active).toBe(false);
+  });
+
+  it.each([
+    ["one", { min: 1, max: 1 }, "One person"],
+    ["few", { min: 2, max: 3 }, "2 or 3 people"],
+    ["many", { min: 4 }, "4 people or more"],
+  ] as const)("filters by the number of people: %s", (people, faces, chip) => {
+    const f = new Filters(memoryStorage());
+    f.people = people;
+    expect(f.toQuery()).toEqual({ faces });
+    expect(f.chips.map((c) => c.label)).toEqual([chip]);
+    f.chips[0]!.clear();
+    expect(f.toQuery()).toEqual({});
+  });
+
+  it("knows which filters a decision matters to", () => {
+    const decides = (set: (f: Filters) => void) => {
+      const f = new Filters(memoryStorage());
+      set(f);
+      return f.byDecision;
+    };
+    expect(decides(() => {})).toBe(false);
+    expect(decides((f) => (f.series = "in_series"))).toBe(false);
+    expect(decides((f) => (f.people = "one"))).toBe(false);
+    expect(decides((f) => f.toggleFlag("pick"))).toBe(true);
+    expect(decides((f) => (f.autoPicked = true))).toBe(true);
+    expect(decides((f) => f.toggleSuggested("blurred"))).toBe(true);
+    expect(decides((f) => (f.minRating = 1))).toBe(true);
+    expect(decides((f) => (f.series = "undecided"))).toBe(true);
+    expect(decides((f) => (f.series = "decided"))).toBe(true);
+  });
 });

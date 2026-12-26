@@ -374,11 +374,27 @@ The **Filters** panel beside the timeline (toggle it with the
      - Shows
    * - Flag
      - Picks, auto-picked, unflagged and/or rejects (any of the chosen
-       ones; auto-picked photos are also unflagged). A decision under a
-       Flag or Rating filter updates the view right away, so a photo you
-       reject leaves a *Picks* view.
+       ones; auto-picked photos are also unflagged)
+   * - Suggested rejects
+     - Photos the app suggests rejecting
+       (:ref:`features-library-suggested-rejects`), by reason:
+       **Near-duplicates** and/or **Blurred**. Chosen together with flags,
+       photos matching any of them are shown.
    * - Rating
      - Photos with at least the chosen number of stars
+   * - Series
+     - Photos **In a series** or **Single** ones; or whole series (time
+       groups): those **Left to decide**, with a photo that is neither
+       picked nor rejected (auto-picked photos are undecided), or the
+       **Decided** ones
+   * - Best of each series only
+     - Hides photos that are in a series but are not its best photo
+       (:ref:`features-series`); photos in no series stay.
+   * - Project
+     - The photos of one project, or those **In no project**. Suggested
+       projects count too, until you dismiss them (:doc:`projects`). The
+       filter is there once there is a project. In an opened project it
+       shows the photos that are in both.
    * - Camera
      - Photos taken with that camera: one button per camera, with its
        photo count, the most used first (the six most used, then **All N
@@ -387,6 +403,13 @@ The **Filters** panel beside the timeline (toggle it with the
        *EOS R5* and *Canon* / *Canon EOS R5*) are one camera.
    * - Lens
      - Photos taken with that lens
+   * - Shooting settings
+     - A range of ISO, shutter speed, aperture and/or focal length. Leave
+       one end on **Any** for *ISO 3200 or higher* or *1/250 s or faster*.
+       Both ends are included, also when the camera rounds in its own way
+       (1/64 s counts as 1/60 s). The focal length is the lens's own, not
+       its 35 mm equivalent. Photos that do not say a setting are hidden
+       while it is filtered.
    * - Date
      - Photos taken from / until a day (both included)
    * - Place
@@ -397,9 +420,6 @@ The **Filters** panel beside the timeline (toggle it with the
        yet are hidden while a quality filter is on.
    * - Aesthetic, Critique score, Hide closed eyes, People
      - AI signals, once the models have run (:ref:`features-ai-library`)
-   * - Best of each series only
-     - Hides photos that are in a series but are not its best photo
-       (:ref:`features-series`); photos in no series stay.
 
 **People in view** (in the Quality section, under People) shows a face for each person in the
 photos currently shown, with a photo count. Click one to show only that
@@ -425,10 +445,11 @@ in the library have it. Active filters appear as chips above the
 timeline; remove one with its cross, or all with **Clear all**. Filters are
 kept while the app is open.
 
-The timeline, day headers and counts all reflect the filters. A photo you
-change while filtering (for example rejecting it while showing only
-picks) stays in view until the filters change, so it does not jump away
-mid-cull.
+The timeline, day headers and counts all reflect the filters. A decision
+updates the view right away when the filters are about decisions (Flag,
+Suggested rejects, Rating, and series left to decide or decided): a photo you
+reject leaves a *Picks* view, and a series leaves *Left to decide* with its
+last undecided photo.
 
 Sorting
 -------

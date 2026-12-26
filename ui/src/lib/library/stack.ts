@@ -4,8 +4,11 @@ import type { Section } from "./layout";
 
 /** The stack button of a tile. */
 export interface Stack {
-  /** Photos behind the tile, the shown one included. */
+  /** Photos behind the tile that match the filters, the shown one
+   * included. */
   count: number;
+  /** Photos that would be there without filters. */
+  of: number;
   /** All photos of the series, which expanding shows. */
   total: number;
   expanded: boolean;
@@ -13,20 +16,19 @@ export interface Stack {
 
 /**
  * The stack button of a photo while series are stacked: on every stack of
- * two photos or more, and on the best photo of an expanded series. A
- * series with several leaves has one stack per leaf, so each counts its
- * own photos only.
+ * two photos or more, and in an expanded series on the photo that would
+ * stand for it: the best of those that match the filters. A series with
+ * several leaves has one stack per leaf, so each counts its own photos only.
  */
 export function stackOf(
   photo: PhotoSummary,
   stacked: boolean,
   expandedSeries: ReadonlySet<number>,
 ): Stack | null {
-  const { series_id, series_size: total, leaf_size: count } = photo;
-  if (!stacked || series_id === null || total < 2) return null;
-  const expanded = expandedSeries.has(series_id);
-  const shown = expanded ? photo.best_in_series : count > 1;
-  return shown ? { count, total, expanded } : null;
+  const { series_id, series_size: total, leaf_size: of } = photo;
+  const { stack_size: count } = photo;
+  if (!stacked || series_id === null || count < 2) return null;
+  return { count, of, total, expanded: expandedSeries.has(series_id) };
 }
 
 /** Whether a photo in the timeline stands for its whole series: series are

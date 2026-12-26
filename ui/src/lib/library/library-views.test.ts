@@ -146,9 +146,12 @@ describe("LibraryViews", () => {
     views.openProject(project(7));
     expect(views.query({ from: "2026-01-01" })).toEqual({
       from: "2026-01-01",
-      project: 7,
+      projects: [7],
       flat: true,
     });
+    // Those also in the project filtered by.
+    expect(views.query({ projects: [9] }).projects).toEqual([7, 9]);
+    expect(views.query({ projects: [7] }).projects).toEqual([7]);
     views.show("photos");
     expect(views.query({})).toEqual({ flat: true });
   });

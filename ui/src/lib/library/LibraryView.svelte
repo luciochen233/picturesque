@@ -31,6 +31,7 @@
   import { LibraryViews } from "./library-views.svelte";
   import LibraryViewer from "./LibraryViewer.svelte";
   import NoMatch from "./NoMatch.svelte";
+  import { ProjectChoices } from "./project-choices.svelte";
   import { Regroup } from "./regroup.svelte";
   import RegroupNotice from "./RegroupNotice.svelte";
   import { onSelectAll } from "./select-all";
@@ -190,6 +191,12 @@
   );
   $effect(() => overviews.follow(filters, search));
   $effect(() => overviews.followProject());
+  const choices = new ProjectChoices(() => api.projects(), filters);
+  // The list of the overview is another one after every change.
+  $effect(() => {
+    void overviews.projects.list;
+    untrack(() => void choices.load());
+  });
   const projects = $derived(
     new PhotoProjects(
       api,
@@ -234,15 +241,13 @@
     };
     return () => (store.onreorder = null);
   });
-  // A decision changes the counts; under a filter on decisions (flags,
-  // auto-picked, rating) it also changes which photos match.
+  // A decision changes the counts; under a filter on decisions it also
+  // changes which photos match.
   $effect(() =>
     culling.subscribe((decisions) => {
       dismiss();
       cursor.decided(decisions);
-      const byDecision =
-        filters.flags.length > 0 || filters.autoPicked || filters.minRating > 0;
-      void (byDecision ? store.refresh() : store.refreshFacets());
+      void (filters.byDecision ? store.refresh() : store.refreshFacets());
     }),
   );
 
@@ -321,7 +326,10 @@
         void store.refresh();
         overviews.reload();
       },
-      projects: () => overviews.projectsChanged(),
+      projects: () => {
+        overviews.projectsChanged();
+        void choices.load();
+      },
       progress: [analysis, sidecars],
     });
   });
@@ -367,6 +375,7 @@
           <FilterPanel
             {filters}
             facets={store.facets}
+            projects={choices.list}
             onacceptauto={() => void acceptAutoPicks()}
           />
         </aside>
@@ -399,7 +408,8 @@
                 stacked={filters.stacked}
                 expanded={filters.expanded}
                 onstack={(id, photo) => void places.toggleStack(id, photo)}
-                showQuality={views.sort(filters.sort) === "quality_desc"}
+                showQuality={!search.found &&
+                  views.sort(filters.sort) === "quality_desc"}
                 onselectrun={(run, keys) => void cursor.selectRun(run, keys)}
                 oncompare={(id) => void series.compareSeries(id)}
                 {cut}

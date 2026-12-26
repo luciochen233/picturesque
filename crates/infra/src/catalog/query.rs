@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use picturesque_app::analysis::technical::TechnicalAnalyzer;
 use picturesque_app::library::{
     CameraFacet, CameraKey, Counted, FlagCount, PhotoFacets, PhotoPage, PhotoQuery, PhotoSummary,
     PlaceFacet,
@@ -16,269 +15,26 @@ use picturesque_core::series::Subject;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
-use super::days::{day_counts, day_filter};
+use super::days::day_counts;
+use super::filters::{filters, stack_size};
 use super::order::{Cursor, LEAF_KEY_SQL, Order};
 use super::{SqliteCatalog, storage};
-
-/// A camera's make and model as stored (either may be missing).
-type Spelling = (Option<String>, Option<String>);
-
-/// The stored make and model of every camera that displays as `camera`
-/// does (files spell one camera in different ways). Read from the camera
-/// index, so it costs one row per distinct camera.
-fn camera_spellings(conn: &Connection, camera: &CameraKey) -> Result<Vec<Spelling>, CatalogError> {
-    let label = Camera::new(&camera.make, &camera.model).display_name();
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT camera_make, camera_model FROM photo
-             WHERE camera_make IS NOT NULL OR camera_model IS NOT NULL
-             GROUP BY camera_make, camera_model",
-        )
-        .map_err(storage)?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, Option<String>>(0)?,
-                r.get::<_, Option<String>>(1)?,
-            ))
-        })
-        .map_err(storage)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(storage)?;
-    Ok(rows
-        .into_iter()
-        .filter(|(make, model)| {
-            Camera::new(
-                make.as_deref().unwrap_or_default(),
-                model.as_deref().unwrap_or_default(),
-            )
-            .display_name()
-                == label
-        })
-        .collect())
-}
-
-/// SQL for the filters of `query`, with their parameters, including
-/// collapsing series.
-pub(super) fn filters(
-    conn: &Connection,
-    query: &PhotoQuery,
-) -> Result<(Vec<String>, Vec<Value>), CatalogError> {
-    let spellings = match &query.camera {
-        Some(camera) => camera_spellings(conn, camera)?,
-        None => Vec::new(),
-    };
-    let (mut clauses, mut values) = photo_filters(query, &spellings, "p", "d");
-    if query.collapse_series == Some(true) {
-        // Hide a series member when a better-placed member of the same
-        // series also matches: the best photo (chosen or ranked) first, then
-        // by rank. Expanded series stay whole.
-        let (inner, inner_values) = photo_filters(query, &spellings, "p2", "d2");
-        let expanded = query.expanded_series.as_deref().unwrap_or_default();
-        let mut clause = String::from(
-            "NOT EXISTS (SELECT 1 FROM series_member me
-                 JOIN series_member o ON o.leaf_id = me.leaf_id AND o.photo_id <> me.photo_id
-                     AND ((o.best IS NOT NULL AND me.best IS NULL)
-                          OR ((o.best IS NULL) = (me.best IS NULL) AND o.rank < me.rank))
-                 JOIN photo p2 ON p2.id = o.photo_id
-                 LEFT JOIN decision d2 ON d2.photo_id = p2.id
-                 WHERE me.photo_id = p.id",
-        );
-        if !expanded.is_empty() {
-            clause.push_str(&format!(
-                " AND me.series_id NOT IN ({})",
-                vec!["?"; expanded.len()].join(", ")
-            ));
-            values.extend(expanded.iter().map(|id| Value::Integer(*id)));
-        }
-        for c in &inner {
-            clause.push_str(" AND ");
-            clause.push_str(c);
-        }
-        clause.push(')');
-        values.extend(inner_values);
-        clauses.push(clause);
-    }
-    Ok((clauses, values))
-}
-
-/// SQL for the photo filters of `query`, for the photo table aliased `p`
-/// and the decision table aliased `d`. `spellings` are the stored makes and
-/// models of the camera filtered by (`camera_spellings`).
-fn photo_filters(
-    query: &PhotoQuery,
-    spellings: &[Spelling],
-    p: &str,
-    d: &str,
-) -> (Vec<String>, Vec<Value>) {
-    let mut clauses = Vec::new();
-    let mut values = Vec::new();
-    let mut add = |clause: &str, vals: Vec<Value>| {
-        clauses.push(realias(&realias(clause, "p", p), "d", d));
-        values.extend(vals);
-    };
-    if let Some((clause, vals)) = day_filter(query.from.as_deref(), query.to.as_deref()) {
-        add(&clause, vals);
-    }
-    if let Some(cc) = &query.country_code {
-        add("p.place_country_code = ?", vec![Value::Text(cc.clone())]);
-    }
-    if let Some(city) = &query.city {
-        add("p.place_city = ?", vec![Value::Text(city.clone())]);
-    }
-    if query.camera.is_some() {
-        // Every spelling of the camera (none: no photo matches).
-        let text = |v: &Option<String>| v.clone().map_or(Value::Null, Value::Text);
-        let any: Vec<&str> = spellings
-            .iter()
-            .map(|_| "(p.camera_make IS ? AND p.camera_model IS ?)")
-            .collect();
-        if any.is_empty() {
-            add("0", Vec::new());
-        } else {
-            add(
-                &format!("({})", any.join(" OR ")),
-                spellings
-                    .iter()
-                    .flat_map(|(make, model)| [text(make), text(model)])
-                    .collect(),
-            );
-        }
-    }
-    if let Some(lens) = &query.lens {
-        add("p.lens = ?", vec![Value::Text(lens.clone())]);
-    }
-    let flags = query.flags.as_ref().filter(|f| !f.is_empty());
-    let auto_picked = query.auto_picked == Some(true);
-    if flags.is_some() || auto_picked {
-        // Flags and auto-picked: photos matching any of them.
-        let mut any = Vec::new();
-        let mut vals = Vec::new();
-        if let Some(flags) = flags {
-            let marks = vec!["?"; flags.len()].join(", ");
-            any.push(format!("coalesce(d.flag, 'unflagged') IN ({marks})"));
-            vals.extend(flags.iter().map(|f| Value::Text(f.as_str().to_owned())));
-        }
-        if auto_picked {
-            any.push(AUTO_PICKED_SQL.to_owned());
-        }
-        add(&format!("({})", any.join(" OR ")), vals);
-    }
-    for (field, min) in [
-        ("sharpness", query.min_sharpness),
-        ("exposure", query.min_exposure),
-        ("noise", query.min_noise),
-    ] {
-        if let Some(min) = min {
-            add(
-                &format!("{} >= ?", score_sql(field)),
-                vec![Value::Real(f64::from(min))],
-            );
-        }
-    }
-    if let Some(min) = query.min_aesthetic {
-        add(
-            "(SELECT ps.aesthetic FROM photo_score ps WHERE ps.photo_id = p.id) >= ?",
-            vec![Value::Real(f64::from(min))],
-        );
-    }
-    if let Some(min) = query.min_critique {
-        add(
-            "(SELECT ps.critique FROM photo_score ps WHERE ps.photo_id = p.id) >= ?",
-            vec![Value::Real(f64::from(min))],
-        );
-    }
-    if query.hide_closed_eyes == Some(true) {
-        add(
-            "NOT EXISTS (SELECT 1 FROM photo_score ps WHERE ps.photo_id = p.id AND ps.eyes_closed = 1)",
-            Vec::new(),
-        );
-    }
-    if let Some(people) = query.people {
-        let with =
-            "EXISTS (SELECT 1 FROM photo_score ps WHERE ps.photo_id = p.id AND ps.faces > 0)";
-        add(
-            &if people {
-                with.to_owned()
-            } else {
-                format!("NOT {with}")
-            },
-            Vec::new(),
-        );
-    }
-    if let Some(person) = query.person {
-        add(
-            // The person shown for the id, and everyone merged into them.
-            "EXISTS (SELECT 1 FROM person_face pf WHERE pf.photo_id = p.id AND pf.person_id IN
-               (SELECT q.id FROM person q, person r
-                WHERE r.id = ? AND coalesce(r.merged_into, r.id) IN (q.id, q.merged_into)))",
-            vec![Value::Integer(person)],
-        );
-    }
-    if let Some(project) = query.project {
-        add(
-            "EXISTS (SELECT 1 FROM project_photo pp WHERE pp.photo_id = p.id
-               AND pp.project_id = ? AND pp.kind <> 'removed')",
-            vec![Value::Integer(project)],
-        );
-    }
-    if query.best_only == Some(true) {
-        add(
-            "NOT EXISTS (SELECT 1 FROM series_member bo WHERE bo.photo_id = p.id AND bo.best IS NULL)",
-            Vec::new(),
-        );
-    }
-    if let Some(ids) = &query.photo_ids {
-        let marks = vec!["?"; ids.len()].join(", ");
-        add(
-            &format!("p.id IN ({marks})"),
-            ids.iter().map(|id| Value::Integer(*id)).collect(),
-        );
-    }
-    if let Some(min) = query.min_rating {
-        add(
-            "coalesce(d.rating, 0) >= ?",
-            vec![Value::Integer(i64::from(min))],
-        );
-    }
-    (clauses, values)
-}
-
-/// `sql` with the table alias `from` (as in `p.id`) renamed to `to`. Only
-/// whole aliases change: `ap.photo_id` keeps its own alias `ap`.
-fn realias(sql: &str, from: &str, to: &str) -> String {
-    let pattern = format!("{from}.");
-    let mut out = String::with_capacity(sql.len());
-    let mut rest = sql;
-    while let Some(at) = rest.find(&pattern) {
-        let whole = rest[..at]
-            .chars()
-            .next_back()
-            .or_else(|| out.chars().next_back())
-            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
-        out.push_str(&rest[..at]);
-        out.push_str(if whole { to } else { from });
-        out.push('.');
-        rest = &rest[at + pattern.len()..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// SQL for a technical score of photo `p`; NULL until analyzed (or when
-/// analysis failed).
-fn score_sql(field: &str) -> String {
-    format!(
-        "(SELECT json_extract(an.result, '$.{field}') FROM analysis an
-          WHERE an.photo_id = p.id AND an.analyzer = '{}')",
-        TechnicalAnalyzer::ID.name
-    )
-}
 
 /// Whether photo `p` is auto-picked: a suggested keeper the user has not
 /// flagged.
 pub(super) const AUTO_PICKED_SQL: &str = "(coalesce(d.flag, 'unflagged') = 'unflagged'
      AND EXISTS (SELECT 1 FROM photo_score ap WHERE ap.photo_id = p.id AND ap.keeper = 1))";
+
+/// SQL for why photo `p` is suggested for rejection; NULL when it is not, is
+/// decided, or the best photo it was compared with is itself rejected. The
+/// `+` keeps SQLite from going through every reject for each photo.
+pub(super) const SUGGESTED_REJECT_SQL: &str = "(SELECT rr.reject_reason FROM photo_score rr
+     WHERE rr.photo_id = p.id AND rr.reject_reason IS NOT NULL
+       AND coalesce(d.flag, 'unflagged') = 'unflagged'
+       AND NOT EXISTS (SELECT 1 FROM series_member rm
+                       JOIN series_member rb ON rb.leaf_id = rm.leaf_id AND rb.best IS NOT NULL
+                       JOIN decision bd ON bd.photo_id = rb.photo_id
+                       WHERE rm.photo_id = p.id AND +bd.flag = 'reject'))";
 
 /// SQL for a photo's combined quality score (`photo_score`); NULL until
 /// computed.
@@ -333,6 +89,9 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
     }
     let limit = query.page_size();
     values.push(Value::Integer(i64::from(limit) + 1));
+    // Its parameters come before those of the page.
+    let (stack_size, stack_values) = stack_size(conn, query)?;
+    let values = [stack_values, values].concat();
 
     // The page's photos are chosen first from the sort keys alone; the
     // details (several lookups per photo) are read for those rows only.
@@ -341,7 +100,6 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
         where_sql(&clauses),
         order.sql()
     );
-    // The `+` keeps SQLite from going through every reject for each photo.
     let sql = format!(
         "SELECT p.id, p.captured_local, p.camera_make, p.camera_model, p.lens, p.place_city, p.place_country,
                 coalesce(d.flag, 'unflagged'), coalesce(d.rating, 0), p.width, p.height, p.orientation,
@@ -358,12 +116,7 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
                 sm.leaf_id, (SELECT count(*) FROM series_member z WHERE z.leaf_id = sm.leaf_id),
                 sm.subject, sm.pose, sm.view, sm.settings_tag,
                 {GROUP_START_SQL}, {LEAF_KEY_SQL}, {DAY_SQL},
-                CASE WHEN coalesce(d.flag, 'unflagged') = 'unflagged'
-                     AND NOT EXISTS (SELECT 1 FROM series_member b
-                                     JOIN decision bd ON bd.photo_id = b.photo_id
-                                     WHERE b.leaf_id = sm.leaf_id AND b.best IS NOT NULL
-                                       AND +bd.flag = 'reject')
-                     THEN pss.reject_reason END
+                {SUGGESTED_REJECT_SQL}, {stack_size}
          FROM ({page}) pg JOIN photo p ON p.id = pg.id
                 LEFT JOIN decision d ON d.photo_id = p.id
                 LEFT JOIN series_member sm ON sm.photo_id = p.id
@@ -409,6 +162,7 @@ fn query_page(conn: &Connection, query: &PhotoQuery) -> Result<PhotoPage, Catalo
                 series_size: row.get::<_, u32>(16)?,
                 leaf_id: row.get(23)?,
                 leaf_size: row.get(24)?,
+                stack_size: row.get(33)?,
                 subject: row
                     .get::<_, Option<String>>(25)?
                     .and_then(|s| Subject::from_name(&s))
@@ -558,6 +312,22 @@ fn facets(conn: &Connection, filter: Option<&PhotoQuery>) -> Result<PhotoFacets,
             |r| r.get(0),
         )
         .map_err(storage)?;
+    let suggested_rejects = counted(
+        conn,
+        &format!(
+            "SELECT {SUGGESTED_REJECT_SQL} AS reason, count(*) AS n {FROM}
+             GROUP BY reason HAVING reason IS NOT NULL ORDER BY n DESC, reason"
+        ),
+        |r| r.get::<_, String>("reason"),
+    )?
+    .into_iter()
+    .filter_map(|c| {
+        Some(Counted {
+            value: RejectReason::parse(&c.value)?.into(),
+            count: c.count,
+        })
+    })
+    .collect();
     let mut ratings = vec![0usize; 6];
     let mut stmt = conn
         .prepare(&format!(
@@ -598,6 +368,7 @@ fn facets(conn: &Connection, filter: Option<&PhotoQuery>) -> Result<PhotoFacets,
         places,
         flags,
         auto_picked: auto_picked as usize,
+        suggested_rejects,
         ratings,
         series: series as usize,
         series_undecided: series_undecided as usize,
@@ -731,23 +502,5 @@ impl SqliteCatalog {
             )
             .map_err(storage)?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn realias_renames_whole_aliases_only() {
-        assert_eq!(
-            realias(AUTO_PICKED_SQL, "p", "p2"),
-            AUTO_PICKED_SQL.replace("ap.photo_id = p.id", "ap.photo_id = p2.id")
-        );
-        assert_eq!(
-            realias("p.id = d.photo_id", "d", "d2"),
-            "p.id = d2.photo_id"
-        );
-        assert_eq!(realias("(p.x) AND tmp.y", "p", "q"), "(q.x) AND tmp.y");
     }
 }

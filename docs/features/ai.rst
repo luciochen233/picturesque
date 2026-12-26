@@ -556,7 +556,9 @@ description is turned into an embedding in the same space as the photos',
 and the matching photos replace the timeline, **best match first**, under
 *Matching "…"*. The search appears as a chip with the other filters and
 combines with them (for example only picks, or one day); remove the chip,
-clear the box or press **Esc** in it to return to the timeline.
+clear the box or press **Esc** in it to return to the timeline. Until then the
+sort menu says **Best match first** and cannot be changed; your own order
+comes back with the timeline. The search does not look at file names.
 
 Photos are ranked by how close their embedding is to the description's,
 and clearly unrelated photos are left out. On a sample of 150 photos,
@@ -627,8 +629,8 @@ AI in the library
 - **Filters** (Quality section): a minimum **Aesthetic** score, a minimum
   **Critique score** (photos without a critique never match), **Hide
   closed eyes**, and **People**: *With* (any face found, even a small one
-  in the background) or *Without* (no face found, or not analyzed by the
-  face models yet).
+  in the background), *Without* (no face found, or not analyzed by the
+  face models yet), or how many faces were found: *1*, *2–3* or *4+*.
 - **Best quality first** sorts by the combined score
   (:ref:`features-series-score`).
 - The loupe's **Why this score** list says, in words, what raised or

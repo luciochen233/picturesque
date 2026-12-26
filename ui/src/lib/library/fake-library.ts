@@ -83,6 +83,7 @@ export class FakeLibrary {
       series_size: size,
       leaf_id: series,
       leaf_size: size,
+      stack_size: 0,
       best_in_series: series !== null && this.best(members) === id,
     };
   }
@@ -116,28 +117,39 @@ export class FakeLibrary {
 
   private matching(query: PhotoQuery): PhotoSummary[] {
     const { photo_ids, flags, collapse_series, expanded_series } = query;
-    const { from, to, project } = query;
+    const { from, to, projects, no_project } = query;
     const ids = photo_ids && new Set(photo_ids);
-    const members = project === undefined ? null : this.projects[project];
+    const within = (id: number, project: number) =>
+      !!this.projects[project]?.includes(id);
+    const inAny = (id: number) =>
+      Object.keys(this.projects).some((p) => within(id, Number(p)));
     const order = query.flat && this.taken;
     const rows = order ? order.map((id) => this.row(id)) : this.rows;
-    return rows
+    const found = rows
       .filter(
         ({ photo }) =>
           (!ids || ids.has(photo.id)) &&
           (!flags || flags.includes(photo.flag)) &&
           (!from || photo.day! >= from) &&
           (!to || photo.day! <= to) &&
-          (project === undefined || !!members?.includes(photo.id)),
+          (projects ?? []).every((p) => within(photo.id, p)) &&
+          (!no_project || !inAny(photo.id)),
       )
-      .map((r) => this.photo(r.photo.id))
-      .filter(
-        (p) =>
-          !collapse_series ||
-          p.series_id === null ||
-          p.best_in_series ||
-          expanded_series?.includes(p.series_id),
-      );
+      .map((r) => this.photo(r.photo.id));
+    if (!collapse_series) return found;
+    // The best of the matching photos stands for its series.
+    const stacks = new Map<number, number[]>();
+    for (const { id, series_id } of found)
+      if (series_id !== null)
+        stacks.set(series_id, [...(stacks.get(series_id) ?? []), id]);
+    return found.flatMap((p) => {
+      if (p.series_id === null) return p;
+      const stack = stacks.get(p.series_id)!;
+      const best = this.best(this.members(p.id))!;
+      const top = stack.includes(best) ? best : Math.max(...stack);
+      if (p.id === top) return { ...p, stack_size: stack.length };
+      return expanded_series?.includes(p.series_id) ? p : [];
+    });
   }
 
   /** The days with photos, newest first, and how many they have. */
@@ -187,6 +199,7 @@ export class FakeLibrary {
         places: [],
         flags: [],
         auto_picked: 0,
+        suggested_rejects: [],
         ratings: [0, 0, 0, 0, 0, 0],
         series: 0,
         series_undecided: 0,

@@ -231,3 +231,89 @@ test("filters by camera with one click", async ({ page, request }) => {
   );
   await expect(count).not.toHaveText("1 photo");
 });
+
+test("filters by settings, series and project", async ({ page, request }) => {
+  const day = "2006-07-08";
+  const shot = (
+    seed: number,
+    hour: string,
+    iso: number,
+    shutter: [number, number],
+  ) => ({
+    bytes: jpegWithGear(seed, {
+      make: "Setcam",
+      model: "One",
+      iso,
+      shutter,
+      aperture: 5.6,
+      focal: 50,
+    }),
+    time: new Date(`${day}T${hour}:00:00`),
+  });
+  await importFiles(request, {
+    "set/a.JPG": shot(13100, "08", 100, [1, 1000]),
+    "set/b.JPG": shot(13101, "11", 800, [1, 250]),
+    // As some cameras write 1/60 s.
+    "set/c.JPG": shot(13102, "14", 3200, [1, 64]),
+    "set/d.JPG": shot(13103, "17", 6400, [1, 2]),
+  });
+  const { photos } = await call<{ photos: { id: number }[] }>(
+    request,
+    "query_photos",
+    { from: day, to: day, sort: "captured_asc" },
+  );
+  const [a, b, c] = photos.map((p) => p.id) as [number, number, number];
+
+  await page.goto("/");
+  await page.getByTestId("filter-from").fill(day);
+  await page.getByTestId("filter-to").fill(day);
+  const count = page.getByTestId("library-count");
+  await expect(count).toHaveText("4 photos");
+
+  // Ranges, open at one end or at none.
+  await page.getByTestId("filter-iso-min").selectOption({ label: "800" });
+  await expect(count).toHaveText("3 photos");
+  await page.getByTestId("filter-iso-max").selectOption({ label: "3200" });
+  await expect(count).toHaveText("2 photos");
+  await page
+    .getByRole("button", { name: "Remove filter ISO 800 – 3200" })
+    .click();
+  await page
+    .getByTestId("filter-shutter-min")
+    .selectOption({ label: "1/60 s" });
+  await expect(count).toHaveText("2 photos");
+  await page.getByRole("button", { name: /^Remove filter 1\/60 s/ }).click();
+  await expect(count).toHaveText("4 photos");
+
+  // A project, and the photos in none.
+  const project = await call<{ id: number }>(request, "create_project", {
+    name: "Filtered",
+    photo_ids: [a],
+  });
+  await page.reload();
+  const projects = page.getByTestId("filter-project");
+  await projects.selectOption({ label: "Filtered (1)" });
+  await expect(count).toHaveText("1 photo");
+  await projects.selectOption({ label: "In no project" });
+  await expect(count).toHaveText("3 photos");
+  await projects.selectOption({ label: "Any project" });
+  await call(request, "delete_project", { id: project.id });
+
+  // Two of them become a series; it leaves the view with its last decision.
+  await call(request, "merge_series", { photo_ids: [b, c] });
+  await page.getByTestId("filter-series-single").click();
+  await expect(count).toHaveText("2 photos");
+  await page.getByTestId("filter-series-undecided").click();
+  await expect(count).toHaveText("2 photos");
+  const tiles = page.getByTestId("timeline").locator("button.tile");
+  await tiles.first().click();
+  await page.keyboard.press("p");
+  await expect(tiles.locator(".badge.pick")).toHaveCount(1);
+  await expect(tiles).toHaveCount(2);
+  await tiles.last().click();
+  await page.keyboard.press("x");
+  await expect(page.getByTestId("no-match")).toBeVisible();
+  await page.getByTestId("filter-series-decided").click();
+  await expect(tiles).toHaveCount(2);
+  await page.getByTestId("clear-filters").click();
+});

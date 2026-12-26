@@ -194,7 +194,7 @@ fn a_year_of_photos_suggests_its_trip_and_its_event() {
     // The timeline of a project has exactly its photos.
     let page = call(
         "query_photos",
-        json!({ "project": trip_id, "sort": "captured_asc", "limit": 1000 }),
+        json!({ "projects": [trip_id], "sort": "captured_asc", "limit": 1000 }),
     );
     let page = page["photos"].as_array().unwrap();
     let mut shown: Vec<i64> = page.iter().map(|p| p["id"].as_i64().unwrap()).collect();

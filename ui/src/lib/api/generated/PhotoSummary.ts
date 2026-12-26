@@ -50,7 +50,13 @@ leaf_id: number | null,
 /**
  * Photos in the photo's leaf (0 when in no series).
  */
-leaf_size: number, subject: SubjectView | null, 
+leaf_size: number, 
+/**
+ * With `collapse_series`, on the photo that stands for its leaf (also
+ * when the series is expanded): the photos of the leaf that match the
+ * filters, this one included. Else 0.
+ */
+stack_size: number, subject: SubjectView | null, 
 /**
  * 1-based pose number; `null` for subjects without poses.
  */

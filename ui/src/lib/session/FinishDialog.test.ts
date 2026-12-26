@@ -51,6 +51,7 @@ describe("FinishDialog", () => {
   it("reports sidecars that could not be written", async () => {
     finishStatus.mockResolvedValue({
       auto_picked: 0,
+      suggested_rejects: [],
       labels_to_write: 0,
       picks: 1,
       rejects: 0,

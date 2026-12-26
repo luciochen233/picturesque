@@ -1,23 +1,61 @@
 <script lang="ts">
   import { t } from "../i18n";
-  import type { PhotoFacets } from "../api";
-  import { SCORE_LABELS, type Filters, type Score } from "./filters.svelte";
+  import type { PhotoFacets, ProjectView } from "../api";
+  import FilterChoice from "./FilterChoice.svelte";
+  import { SCORE_LABELS } from "./filter-chips";
+  import type { Filters, Score } from "./filters.svelte";
+  import FlagFilter from "./FlagFilter.svelte";
   import PeopleInView from "./PeopleInView.svelte";
+  import ProjectFilter from "./ProjectFilter.svelte";
+  import ShootingFilter from "./ShootingFilter.svelte";
 
   interface Props {
     filters: Filters;
     facets: PhotoFacets;
+    /** Every project, to choose one of. */
+    projects?: ProjectView[];
     /** Turns every auto-picked photo into a pick. */
     onacceptauto?: () => void;
   }
 
-  let { filters, facets, onacceptauto }: Props = $props();
+  let { filters, facets, projects = [], onacceptauto }: Props = $props();
 
-  const FLAGS = [
-    { flag: "pick", label: "filter.flag.pick" },
-    { flag: "unflagged", label: "filter.flag.unflagged" },
-    { flag: "reject", label: "filter.flag.reject" },
-  ] as const;
+  const series = $derived([
+    { value: null, label: t("filter.any") },
+    { value: "in_series", label: t("filter.series.inSeries") },
+    { value: "single", label: t("filter.series.single") },
+    {
+      value: "undecided",
+      label: t("filter.series.undecided"),
+      title: t("filter.series.undecidedTitle"),
+    },
+    {
+      value: "decided",
+      label: t("filter.series.decided"),
+      title: t("filter.series.decidedTitle"),
+    },
+  ] as const);
+
+  const people = $derived([
+    { value: null, label: t("filter.any") },
+    { value: true, label: t("filter.with") },
+    { value: false, label: t("filter.without") },
+    {
+      value: "one",
+      label: t("filter.people.one"),
+      title: t("filter.chip.onePerson"),
+    },
+    {
+      value: "few",
+      label: t("filter.people.few"),
+      title: t("filter.chip.fewPeople"),
+    },
+    {
+      value: "many",
+      label: t("filter.people.many"),
+      title: t("filter.chip.manyPeople"),
+    },
+  ] as const);
 
   const SCORES = Object.entries(SCORE_LABELS) as [
     Score,
@@ -25,8 +63,6 @@
   ][];
   const STEPS = [0, 0.25, 0.5, 0.75];
 
-  const flagCount = (flag: string) =>
-    facets.flags.find((f) => f.flag === flag)?.count ?? 0;
   /** Photos with at least `stars` stars. */
   const atLeast = (stars: number) =>
     facets.ratings.slice(stars).reduce((a, b) => a + b, 0);
@@ -86,37 +122,7 @@
 <div class="panel" data-testid="filter-panel">
   <section>
     <h3>{t("filter.flag")}</h3>
-    <div class="toggles">
-      {#each FLAGS as { flag, label } (flag)}
-        <button
-          class:on={filters.flags.includes(flag)}
-          aria-pressed={filters.flags.includes(flag)}
-          onclick={() => filters.toggleFlag(flag)}
-        >
-          {t(label)} <span class="count">{flagCount(flag)}</span>
-        </button>
-        {#if flag === "pick"}
-          <button
-            class:on={filters.autoPicked}
-            aria-pressed={filters.autoPicked}
-            onclick={() => (filters.autoPicked = !filters.autoPicked)}
-            title={t("filter.autoTitle")}
-            data-testid="filter-auto-picked"
-          >
-            {t("filter.auto")} <span class="count">{facets.auto_picked}</span>
-          </button>
-        {/if}
-      {/each}
-    </div>
-    {#if facets.auto_picked > 0 && onacceptauto}
-      <button
-        class="accept"
-        onclick={onacceptauto}
-        title={t("filter.acceptTitle")}
-        data-testid="accept-auto-picks"
-        >{t("filter.accept", { count: facets.auto_picked })}</button
-      >
-    {/if}
+    <FlagFilter {filters} {facets} {onacceptauto} />
   </section>
 
   <section>
@@ -137,6 +143,31 @@
       {/each}
     </div>
   </section>
+
+  <section>
+    <h3>{t("filter.series")}</h3>
+    <FilterChoice
+      label={t("filter.series")}
+      options={series}
+      bind:value={filters.series}
+      testid="filter-series"
+    />
+    <label class="check"
+      ><input
+        type="checkbox"
+        bind:checked={filters.bestOnly}
+        data-testid="filter-best-only"
+      />
+      {t("filter.bestOnly")}</label
+    >
+  </section>
+
+  {#if projects.length > 0 || filters.project}
+    <section>
+      <h3>{t("filter.project")}</h3>
+      <ProjectFilter {filters} {projects} />
+    </section>
+  {/if}
 
   {#if facets.cameras.length > 0}
     <section data-testid="filter-cameras">
@@ -193,6 +224,11 @@
     </section>
   {/if}
 
+  <section>
+    <h3>{t("filter.shooting")}</h3>
+    <ShootingFilter {filters} />
+  </section>
+
   <section data-testid="filter-quality">
     <h3>{t("filter.quality")}</h3>
     {#each SCORES as [score, label] (score)}
@@ -222,14 +258,6 @@
     <label class="check"
       ><input
         type="checkbox"
-        bind:checked={filters.bestOnly}
-        data-testid="filter-best-only"
-      />
-      {t("filter.bestOnly")}</label
-    >
-    <label class="check"
-      ><input
-        type="checkbox"
         bind:checked={filters.hideClosedEyes}
         data-testid="filter-hide-closed-eyes"
       />
@@ -237,22 +265,12 @@
     >
     <div class="score">
       <span>{t("filter.people")}</span>
-      <div class="toggles" role="radiogroup" aria-label={t("filter.people")}>
-        {#each [null, true, false] as people (String(people))}
-          <button
-            role="radio"
-            aria-checked={filters.people === people}
-            class:on={filters.people === people}
-            onclick={() => (filters.people = people)}
-            data-testid={`filter-people-${people}`}
-            >{people === null
-              ? t("filter.any")
-              : people
-                ? t("filter.with")
-                : t("filter.without")}</button
-          >
-        {/each}
-      </div>
+      <FilterChoice
+        label={t("filter.people")}
+        options={people}
+        bind:value={filters.people}
+        testid="filter-people"
+      />
     </div>
     <PeopleInView {filters} />
   </section>
@@ -388,19 +406,6 @@
   .more:hover {
     background: none;
     color: var(--fg);
-  }
-
-  .accept {
-    margin-top: 0.4rem;
-    padding: 0.2rem 0.55rem;
-    font-size: 0.82rem;
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  .accept:hover:not(:disabled) {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   }
 
   label {

@@ -17,7 +17,9 @@ In the Library, press **C** (or click **Compare** above the timeline):
 - with **two or more photos selected**, those photos are compared;
 - otherwise, the whole **series** of the selected photo (or of the photo in
   the loupe) is compared (:ref:`features-series`), each photo with its
-  ranking score.
+  ranking score, for example *90% in series*. It says how the photo does next
+  to the others of its series, and so differs from the **Score** in the loupe,
+  which compares it with the whole library (:ref:`features-series-score`).
 
 The best photo of the series starts as the pick. The photo you opened the
 view from is the first candidate, unless it is the pick itself.

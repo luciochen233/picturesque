@@ -229,9 +229,10 @@ an opened day or project:
 - **Stack series** (above the timeline) shows each series as its best
   photo, with a stack button giving the series' size. Click it to show
   all photos of that series; click the stack button (now without a
-  number) on its best photo to stack it again. Stacking works with filters: a stacked series shows its
-  best-placed photo among those matching the filters. Whether series are
-  stacked is kept for the session.
+  number) on its best photo to stack it again. Stacking works with filters:
+  a stacked series shows its best-placed photo among those matching the
+  filters, and the button says how many match, for example *3 of 17*. Whether
+  series are stacked is kept for the session.
 
 The grid updates by itself whenever series or their best photos change:
 during analysis (at least every five seconds while photos are being

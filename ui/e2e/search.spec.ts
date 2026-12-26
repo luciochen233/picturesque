@@ -77,6 +77,10 @@ test("searches photos by description once the CLIP models are downloaded", async
   );
   const chip = page.getByRole("button", { name: "Remove filter “red”" });
   await expect(chip).toBeVisible();
+  // The results have an order of their own, and the bar says so.
+  const sort = page.getByTestId("sort");
+  await expect(sort).toBeDisabled();
+  await expect(sort).toHaveText("Best match first");
   if (expected.length > 0) {
     await expect(page.getByTestId("day-header")).toHaveText(/Matching “red”/);
     await expect(
@@ -96,6 +100,8 @@ test("searches photos by description once the CLIP models are downloaded", async
   await expect(page.getByTestId("day-header").first()).not.toHaveText(
     /Matching/,
   );
+  await expect(sort).toBeEnabled();
+  await expect(sort).toHaveValue("captured_desc");
 
   for (const id of ["clip-image", "clip-text"])
     await call(request, "remove_model", { id });

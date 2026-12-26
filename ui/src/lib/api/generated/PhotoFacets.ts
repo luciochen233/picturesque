@@ -3,6 +3,7 @@ import type { CameraFacet } from "./CameraFacet";
 import type { Counted } from "./Counted";
 import type { FlagCount } from "./FlagCount";
 import type { PlaceFacet } from "./PlaceFacet";
+import type { SuggestedReject } from "./SuggestedReject";
 
 /**
  * Values present in the library, for building filters.
@@ -16,6 +17,11 @@ days: Array<Counted<string>>, cameras: Array<Counted<CameraFacet>>, lenses: Arra
  * Auto-picked photos (all of them also count as unflagged).
  */
 auto_picked: number, 
+/**
+ * Photos suggested for rejection, per reason with any (all of them
+ * also count as unflagged).
+ */
+suggested_rejects: Array<Counted<SuggestedReject>>, 
 /**
  * Photos per star rating, index 0–5.
  */

@@ -131,8 +131,12 @@ export class LibraryViews {
     const q = { ...filters };
     if (this.current === "calendar" && this.day !== null)
       q.from = q.to = this.day;
-    if (this.current === "projects" && this.project)
-      q.project = this.project.id;
+    if (this.current === "projects" && this.project) {
+      const { id } = this.project;
+      // Also those of the project filtered by, as all filters combine.
+      const others = filters.projects?.filter((other) => other !== id) ?? [];
+      q.projects = [id, ...others];
+    }
     const sort = this.sort(q.sort ?? "captured_desc");
     if (sort === "captured_desc") delete q.sort;
     if (!this.grouped && isCaptureSort(sort)) q.flat = true;

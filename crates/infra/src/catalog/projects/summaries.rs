@@ -8,7 +8,8 @@ use picturesque_app::ports::projects::{PlaceCount, ProjectId, ProjectSummary};
 use picturesque_core::photo::PhotoId;
 use rusqlite::{Connection, params_from_iter};
 
-use super::super::query::{DAY_SQL, FROM, PAGE_FROM, filters, where_sql};
+use super::super::filters::filters;
+use super::super::query::{DAY_SQL, FROM, PAGE_FROM, where_sql};
 use super::super::storage;
 
 /// The projects that are not deleted (or only `one` of them), with their

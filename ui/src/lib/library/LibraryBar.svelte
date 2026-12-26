@@ -111,6 +111,7 @@
       bind:this={searchInput}
       placeholder={t("library.searchPlaceholder")}
       aria-label={t("library.searchLabel")}
+      title={t("library.searchTitle")}
       data-testid="search"
       oninput={() => {
         // Clearing the box (also with its ✕) ends the search.
@@ -165,21 +166,34 @@
   {/if}
   {#if views.browsing}
     <div class="group" role="group" aria-label={t("library.view")}>
-      <select
-        class="small"
-        bind:value={
-          () => views.sort(filters.sort), (sort) => (filters.sort = sort)
-        }
-        aria-label={t("library.sort")}
-        data-testid="sort"
-      >
-        <option value="captured_desc">{t("library.sort.newest")}</option>
-        <option value="captured_asc">{t("library.sort.oldest")}</option>
-        {#if !views.grouped}
-          <option value="imported_desc">{t("library.sort.imported")}</option>
-          <option value="quality_desc">{t("library.sort.quality")}</option>
-        {/if}
-      </select>
+      {#if search.found}
+        <!-- Another order would put unlikely matches first. -->
+        <select
+          class="small"
+          disabled
+          aria-label={t("library.sort")}
+          title={t("library.sort.matchTitle")}
+          data-testid="sort"
+        >
+          <option>{t("library.sort.match")}</option>
+        </select>
+      {:else}
+        <select
+          class="small"
+          bind:value={
+            () => views.sort(filters.sort), (sort) => (filters.sort = sort)
+          }
+          aria-label={t("library.sort")}
+          data-testid="sort"
+        >
+          <option value="captured_desc">{t("library.sort.newest")}</option>
+          <option value="captured_asc">{t("library.sort.oldest")}</option>
+          {#if !views.grouped}
+            <option value="imported_desc">{t("library.sort.imported")}</option>
+            <option value="quality_desc">{t("library.sort.quality")}</option>
+          {/if}
+        </select>
+      {/if}
       <button
         class="small"
         aria-pressed={filters.stacked}

@@ -123,6 +123,24 @@ describe("LibraryOverviews", () => {
     expect(views.project?.photos).toBe(2);
   });
 
+  it("shows the photos of a project filtered by again when they changed", () => {
+    const { overviews, filters, refresh, follow } = setup();
+    follow();
+    overviews.projectChanged(project(8));
+    overviews.projectGone();
+    expect(refresh).not.toHaveBeenCalled();
+    filters.project = { id: 7, title: "Trip 7" };
+    follow();
+    overviews.projectChanged(project(7));
+    overviews.projectsChanged();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    // The photos of a deleted project may be in none now.
+    filters.project = "none";
+    follow();
+    overviews.projectGone();
+    expect(refresh).toHaveBeenCalledTimes(3);
+  });
+
   it("does not load projects nobody looked at when they change", () => {
     const { api, overviews } = setup();
     overviews.projectsChanged();

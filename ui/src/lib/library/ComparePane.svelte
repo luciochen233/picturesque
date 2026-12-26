@@ -169,7 +169,7 @@
       <span class="name" title={photo.file_name}>{photo.file_name}</span>
       {#if score !== null}
         <span class="muted wide" title={t("compare.scoreTitle")}
-          >{Math.round(score * 100)}%</span
+          >{t("compare.score", { percent: Math.round(score * 100) })}</span
         >
       {/if}
       {#if photo.rating > 0}<span

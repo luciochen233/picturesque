@@ -627,6 +627,7 @@ impl PhotoCatalog for MemoryCatalog {
                     series_size: 0,
                     leaf_id: None,
                     leaf_size: 0,
+                    stack_size: 0,
                     subject: None,
                     pose: None,
                     view: None,

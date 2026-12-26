@@ -5,160 +5,16 @@ use ts_rs::TS;
 
 use crate::series::SubjectView;
 
+mod query;
+
+pub use query::{DEFAULT_PAGE, MAX_PAGE, NumberRange, PhotoQuery, PhotoSort, SeriesFilter};
+
 /// A camera, as stored (make and model) and as shown.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct CameraKey {
     pub make: String,
     pub model: String,
-}
-
-/// Order of query results. Undated photos always come last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum PhotoSort {
-    /// Newest capture first.
-    #[default]
-    CapturedDesc,
-    CapturedAsc,
-    /// Most recently imported first.
-    ImportedDesc,
-    /// Highest technical quality (`overall` score) first; photos not
-    /// analyzed yet last.
-    QualityDesc,
-}
-
-/// Which photos to list. Every filter is optional; filters combine with AND.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, TS)]
-#[serde(default, deny_unknown_fields)]
-#[ts(export)]
-pub struct PhotoQuery {
-    /// First day included, `YYYY-MM-DD` (`PhotoSummary::day`).
-    #[ts(optional)]
-    pub from: Option<String>,
-    /// Last day included, `YYYY-MM-DD`.
-    #[ts(optional)]
-    pub to: Option<String>,
-    /// ISO country code, for example `PT`.
-    #[ts(optional)]
-    pub country_code: Option<String>,
-    #[ts(optional)]
-    pub city: Option<String>,
-    #[ts(optional)]
-    pub camera: Option<CameraKey>,
-    #[ts(optional)]
-    pub lens: Option<String>,
-    /// Photos with any of these flags.
-    #[ts(optional, type = "Array<\"unflagged\" | \"pick\" | \"reject\">")]
-    pub flags: Option<Vec<picturesque_core::decision::Flag>>,
-    #[ts(optional)]
-    pub min_rating: Option<u8>,
-    #[ts(optional)]
-    pub sort: Option<PhotoSort>,
-    /// From a previous page's `next_cursor`.
-    #[ts(optional)]
-    pub cursor: Option<String>,
-    /// Page size, 1–1000 (default 200).
-    #[ts(optional)]
-    pub limit: Option<u32>,
-    /// Show one photo per series: the best one that matches the filters.
-    #[ts(optional)]
-    pub collapse_series: Option<bool>,
-    /// Series (by id) shown whole although `collapse_series` is set.
-    #[ts(optional, type = "number[]")]
-    pub expanded_series: Option<Vec<i64>>,
-    /// Minimum technical scores, 0–1 (`docs/reference/quality-scores.rst`).
-    /// Photos not analyzed yet never match a threshold.
-    #[ts(optional)]
-    pub min_sharpness: Option<f32>,
-    #[ts(optional)]
-    pub min_exposure: Option<f32>,
-    #[ts(optional)]
-    pub min_noise: Option<f32>,
-    /// Hide photos that are in a series but not its best photo.
-    #[ts(optional)]
-    pub best_only: Option<bool>,
-    /// Minimum aesthetic score, 0–1; photos not analyzed by the CLIP model
-    /// never match.
-    #[ts(optional)]
-    pub min_aesthetic: Option<f32>,
-    /// Minimum critique score, 0–1 (the critic's rating as a percentile of
-    /// the library's critiques); photos without a critique never match.
-    #[ts(optional)]
-    pub min_critique: Option<f32>,
-    /// Hide photos where someone important has closed eyes.
-    #[ts(optional)]
-    pub hide_closed_eyes: Option<bool>,
-    /// `true`: only photos with faces; `false`: only photos without (or
-    /// not yet analyzed by the face models).
-    #[ts(optional)]
-    pub people: Option<bool>,
-    /// Only photos showing this person (`people`).
-    #[ts(optional, type = "number")]
-    pub person: Option<i64>,
-    /// Only these photos (at most 1000).
-    #[ts(optional, type = "number[]")]
-    pub photo_ids: Option<Vec<i64>>,
-    /// `true`: auto-picked photos (suggested keepers without a flag of
-    /// their own). Together with `flags`, photos matching either.
-    #[ts(optional)]
-    pub auto_picked: Option<bool>,
-    /// `true`: every photo at its own capture time within its day, instead
-    /// of together with its series. For the sorts by capture time; no
-    /// effect on the others.
-    #[ts(optional)]
-    pub flat: Option<bool>,
-    /// Only photos of this project (`projects`).
-    #[ts(optional, type = "number")]
-    pub project: Option<i64>,
-}
-
-pub const DEFAULT_PAGE: u32 = 200;
-pub const MAX_PAGE: u32 = 1000;
-
-impl PhotoQuery {
-    /// Validates dates, rating and page size; the message is for users.
-    pub fn validate(&self) -> Result<(), String> {
-        for (name, value) in [("from", &self.from), ("to", &self.to)] {
-            if let Some(v) = value
-                && chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_err()
-            {
-                return Err(format!(
-                    "`{name}` must be a date like 2026-10-12, got `{v}`."
-                ));
-            }
-        }
-        if self.min_rating.is_some_and(|r| r > 5) {
-            return Err("`min_rating` must be 0-5.".into());
-        }
-        if self.limit.is_some_and(|l| l == 0 || l > MAX_PAGE) {
-            return Err(format!("`limit` must be 1-{MAX_PAGE}."));
-        }
-        for (name, value) in [
-            ("min_sharpness", self.min_sharpness),
-            ("min_exposure", self.min_exposure),
-            ("min_noise", self.min_noise),
-            ("min_aesthetic", self.min_aesthetic),
-            ("min_critique", self.min_critique),
-        ] {
-            if value.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
-                return Err(format!("`{name}` must be between 0 and 1."));
-            }
-        }
-        if self
-            .photo_ids
-            .as_ref()
-            .is_some_and(|ids| ids.len() > MAX_PAGE as usize)
-        {
-            return Err(format!("`photo_ids` may list at most {MAX_PAGE} photos."));
-        }
-        Ok(())
-    }
-
-    pub fn page_size(&self) -> u32 {
-        self.limit.unwrap_or(DEFAULT_PAGE)
-    }
 }
 
 /// One photo in a result list: what the grid needs to show it.
@@ -203,6 +59,10 @@ pub struct PhotoSummary {
     pub leaf_id: Option<i64>,
     /// Photos in the photo's leaf (0 when in no series).
     pub leaf_size: u32,
+    /// With `collapse_series`, on the photo that stands for its leaf (also
+    /// when the series is expanded): the photos of the leaf that match the
+    /// filters, this one included. Else 0.
+    pub stack_size: u32,
     pub subject: Option<SubjectView>,
     /// 1-based pose number; `null` for subjects without poses.
     pub pose: Option<u32>,
@@ -242,6 +102,15 @@ impl From<picturesque_core::ranking::RejectReason> for SuggestedReject {
         match r {
             picturesque_core::ranking::RejectReason::Blurred => Self::Blurred,
             picturesque_core::ranking::RejectReason::Duplicate => Self::Duplicate,
+        }
+    }
+}
+
+impl From<SuggestedReject> for picturesque_core::ranking::RejectReason {
+    fn from(r: SuggestedReject) -> Self {
+        match r {
+            SuggestedReject::Blurred => Self::Blurred,
+            SuggestedReject::Duplicate => Self::Duplicate,
         }
     }
 }
@@ -306,6 +175,9 @@ pub struct PhotoFacets {
     pub flags: Vec<FlagCount>,
     /// Auto-picked photos (all of them also count as unflagged).
     pub auto_picked: usize,
+    /// Photos suggested for rejection, per reason with any (all of them
+    /// also count as unflagged).
+    pub suggested_rejects: Vec<Counted<SuggestedReject>>,
     /// Photos per star rating, index 0–5.
     pub ratings: Vec<usize>,
     /// Series (time groups) with a photo matching the filter.
@@ -574,47 +446,6 @@ impl PhotoDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn validates_dates_rating_and_limit() {
-        assert!(PhotoQuery::default().validate().is_ok());
-        let q = |f: fn(&mut PhotoQuery)| {
-            let mut q = PhotoQuery::default();
-            f(&mut q);
-            q.validate()
-        };
-        assert!(
-            q(|q| q.from = Some("2026-13-01".into()))
-                .unwrap_err()
-                .contains("from")
-        );
-        assert!(
-            q(|q| q.to = Some("yesterday".into()))
-                .unwrap_err()
-                .contains("to")
-        );
-        assert!(q(|q| q.min_rating = Some(6)).is_err());
-        assert!(q(|q| q.limit = Some(0)).is_err());
-        assert!(q(|q| q.limit = Some(1001)).is_err());
-        assert!(q(|q| q.limit = Some(1000)).is_ok());
-        assert!(q(|q| q.photo_ids = Some(vec![1; 1001])).is_err());
-        assert!(q(|q| q.photo_ids = Some(vec![1; 1000])).is_ok());
-        assert!(q(|q| q.min_sharpness = Some(1.5)).is_err());
-        assert!(q(|q| q.min_noise = Some(f32::NAN)).is_err());
-        assert!(q(|q| q.min_critique = Some(1.5)).is_err());
-        assert!(q(|q| q.min_critique = Some(0.5)).is_ok());
-        assert!(q(|q| q.min_exposure = Some(0.0)).is_ok());
-    }
-
-    #[test]
-    fn rejects_unknown_query_fields() {
-        assert!(serde_json::from_str::<PhotoQuery>(r#"{"colour":"red"}"#).is_err());
-        let q: PhotoQuery = serde_json::from_str(
-            r#"{"flags":["pick"],"camera":{"make":"Canon","model":"EOS R5"}}"#,
-        )
-        .unwrap();
-        assert_eq!(q.flags.unwrap(), [picturesque_core::decision::Flag::Pick]);
-    }
 
     #[test]
     fn formats_shutter_speeds_like_photographers() {

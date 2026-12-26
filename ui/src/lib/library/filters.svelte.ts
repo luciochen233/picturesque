@@ -1,7 +1,14 @@
-import { t, type MessageKey } from "../i18n";
 import { SvelteSet } from "svelte/reactivity";
-import type { CameraKey, PhotoQuery, PhotoSort, PhotoSummary } from "../api";
-import { personLabel } from "./person-names.svelte";
+import type {
+  CameraKey,
+  PhotoQuery,
+  PhotoSort,
+  PhotoSummary,
+  SeriesFilter,
+  SuggestedReject,
+} from "../api";
+import { chipsOf, type Chip } from "./filter-chips";
+import type { Shooting } from "./shooting";
 
 type Flag = PhotoSummary["flag"];
 
@@ -12,46 +19,44 @@ export interface PlaceFilter {
   label: string;
 }
 
-/** An active filter shown as a removable chip. */
-export interface Chip {
-  label: string;
-  clear: () => void;
-}
+/** Photos with (`true`) or without people, or with one, two or three
+ * (`few`), or more (`many`). */
+export type PeopleFilter = boolean | "one" | "few" | "many";
+
+/** The photos of a project, or those in none. */
+export type ProjectChoice = { id: number; title: string } | "none";
 
 const STORAGE_KEY = "picturesque.library.filters";
 /** The timeline order, kept across runs and folders. */
 const SORT_KEY = "picturesque.library.sort";
-const FLAG_LABELS = {
-  pick: "filter.flag.pick",
-  unflagged: "filter.flag.unflagged",
-  reject: "filter.flag.reject",
-} as const satisfies Record<Flag, MessageKey>;
+/** How many faces photos with so many people have. */
+const FACES = {
+  one: { min: 1, max: 1 },
+  few: { min: 2, max: 3 },
+  many: { min: 4 },
+} as const;
 
 /** A technical score that can be filtered on. */
 export type Score =
   "sharpness" | "exposure" | "noise" | "aesthetic" | "critique";
-
-export const SCORE_LABELS = {
-  sharpness: "filter.score.sharpness",
-  exposure: "filter.score.exposure",
-  noise: "filter.score.noise",
-  aesthetic: "filter.score.aesthetic",
-  critique: "filter.score.critique",
-} as const satisfies Record<Score, MessageKey>;
 
 interface Saved {
   from: string;
   to: string;
   flags: Flag[];
   autoPicked: boolean;
+  suggested: SuggestedReject[];
   minRating: number;
+  series: SeriesFilter | null;
+  project: ProjectChoice | null;
+  shooting: Shooting;
   camera: CameraKey | null;
   lens: string | null;
   place: PlaceFilter | null;
   minScores: Record<Score, number>;
   bestOnly: boolean;
   hideClosedEyes: boolean;
-  people: boolean | null;
+  people: PeopleFilter | null;
   person: number | null;
   search: string;
   stacked: boolean;
@@ -73,7 +78,14 @@ export class Filters {
   flags = $state<Flag[]>([]);
   /** Auto-picked photos; with flags, photos matching either. */
   autoPicked = $state(false);
+  /** Suggested rejects for these reasons; like `autoPicked`, photos
+   * matching any of them or the flags. */
+  suggested = $state<SuggestedReject[]>([]);
   minRating = $state(0);
+  series = $state<SeriesFilter | null>(null);
+  project = $state.raw<ProjectChoice | null>(null);
+  /** Ranges of ISO, shutter speed, aperture and focal length. */
+  shooting = $state.raw<Shooting>({});
   camera = $state<CameraKey | null>(null);
   cameraLabel = $state("");
   lens = $state<string | null>(null);
@@ -84,8 +96,7 @@ export class Filters {
   bestOnly = $state(false);
   /** Hide photos where someone has closed eyes. */
   hideClosedEyes = $state(false);
-  /** Only photos with (`true`) or without (`false`) people. */
-  people = $state<boolean | null>(null);
+  people = $state<PeopleFilter | null>(null);
   /** Only photos of this person (`people`). */
   person = $state<number | null>(null);
   /** A description to search for; results replace the timeline. */
@@ -123,7 +134,11 @@ export class Filters {
         this.to = saved.to ?? "";
         this.flags = saved.flags ?? [];
         this.autoPicked = saved.autoPicked ?? false;
+        this.suggested = saved.suggested ?? [];
         this.minRating = saved.minRating ?? 0;
+        this.series = saved.series ?? null;
+        this.project = saved.project ?? null;
+        this.shooting = saved.shooting ?? {};
         this.camera = saved.camera ?? null;
         this.lens = saved.lens ?? null;
         this.place = saved.place ?? null;
@@ -148,7 +163,12 @@ export class Filters {
     if (this.to) q.to = this.to;
     if (this.flags.length > 0) q.flags = [...this.flags];
     if (this.autoPicked) q.auto_picked = true;
+    if (this.suggested.length > 0) q.suggested_rejects = [...this.suggested];
     if (this.minRating > 0) q.min_rating = this.minRating;
+    if (this.series) q.series = this.series;
+    if (this.project === "none") q.no_project = true;
+    else if (this.project) q.projects = [this.project.id];
+    Object.assign(q, this.shooting);
     if (this.camera) q.camera = { ...this.camera };
     if (this.lens) q.lens = this.lens;
     if (this.place) {
@@ -163,7 +183,8 @@ export class Filters {
       q.min_aesthetic = this.minScores.aesthetic;
     if (this.minScores.critique > 0) q.min_critique = this.minScores.critique;
     if (this.hideClosedEyes) q.hide_closed_eyes = true;
-    if (this.people !== null) q.people = this.people;
+    if (typeof this.people === "boolean") q.people = this.people;
+    else if (this.people) q.faces = { ...FACES[this.people] };
     if (this.person !== null) q.person = this.person;
     if (this.bestOnly) q.best_only = true;
     if (this.sort !== "captured_desc") q.sort = this.sort;
@@ -175,91 +196,36 @@ export class Filters {
     return q;
   }
 
+  /** Whether a decision about a photo changes which photos match. */
+  get byDecision(): boolean {
+    return (
+      this.flags.length > 0 ||
+      this.autoPicked ||
+      this.suggested.length > 0 ||
+      this.minRating > 0 ||
+      this.series === "undecided" ||
+      this.series === "decided"
+    );
+  }
+
   get active(): boolean {
     return this.chips.length > 0;
   }
 
   get chips(): Chip[] {
-    const chips: Chip[] = [];
-    if (this.from || this.to) {
-      const label =
-        this.from && this.to
-          ? t("filter.chip.range", { from: this.from, to: this.to })
-          : this.from
-            ? t("filter.chip.from", { from: this.from })
-            : t("filter.chip.until", { to: this.to });
-      chips.push({ label, clear: () => ((this.from = ""), (this.to = "")) });
-    }
-    for (const flag of this.flags) {
-      chips.push({
-        label: t(FLAG_LABELS[flag]),
-        clear: () => this.toggleFlag(flag),
-      });
-    }
-    if (this.autoPicked)
-      chips.push({
-        label: t("filter.chip.auto"),
-        clear: () => (this.autoPicked = false),
-      });
-    if (this.minRating > 0)
-      chips.push({
-        label: t("filter.chip.rating", { stars: "★".repeat(this.minRating) }),
-        clear: () => (this.minRating = 0),
-      });
-    if (this.camera)
-      chips.push({
-        label: this.cameraLabel || this.camera.model,
-        clear: () => (this.camera = null),
-      });
-    if (this.lens)
-      chips.push({ label: this.lens, clear: () => (this.lens = null) });
-    if (this.place)
-      chips.push({ label: this.place.label, clear: () => (this.place = null) });
-    for (const score of Object.keys(SCORE_LABELS) as Score[]) {
-      const min = this.minScores[score];
-      if (min > 0)
-        chips.push({
-          label: t("filter.chip.score", {
-            score: t(SCORE_LABELS[score]),
-            percent: Math.round(min * 100),
-          }),
-          clear: () => (this.minScores = { ...this.minScores, [score]: 0 }),
-        });
-    }
-    if (this.bestOnly)
-      chips.push({
-        label: t("filter.chip.best"),
-        clear: () => (this.bestOnly = false),
-      });
-    if (this.hideClosedEyes)
-      chips.push({
-        label: t("filter.chip.eyes"),
-        clear: () => (this.hideClosedEyes = false),
-      });
-    if (this.people !== null)
-      chips.push({
-        label: this.people
-          ? t("filter.chip.people")
-          : t("filter.chip.noPeople"),
-        clear: () => (this.people = null),
-      });
-    if (this.person !== null)
-      chips.push({
-        label: personLabel(this.person),
-        clear: () => (this.person = null),
-      });
-    if (this.search)
-      chips.push({
-        label: t("filter.chip.search", { search: this.search }),
-        clear: () => (this.search = ""),
-      });
-    return chips;
+    return chipsOf(this);
   }
 
   toggleFlag(flag: Flag): void {
     this.flags = this.flags.includes(flag)
       ? this.flags.filter((f) => f !== flag)
       : [...this.flags, flag];
+  }
+
+  toggleSuggested(reason: SuggestedReject): void {
+    this.suggested = this.suggested.includes(reason)
+      ? this.suggested.filter((r) => r !== reason)
+      : [...this.suggested, reason];
   }
 
   /** Expands a stacked series, or stacks it again. */
@@ -283,7 +249,11 @@ export class Filters {
     this.to = "";
     this.flags = [];
     this.autoPicked = false;
+    this.suggested = [];
     this.minRating = 0;
+    this.series = null;
+    this.project = null;
+    this.shooting = {};
     this.camera = null;
     this.lens = null;
     this.place = null;
@@ -302,7 +272,11 @@ export class Filters {
       to: this.to,
       flags: this.flags,
       autoPicked: this.autoPicked,
+      suggested: this.suggested,
       minRating: this.minRating,
+      series: this.series,
+      project: this.project,
+      shooting: this.shooting,
       camera: this.camera,
       lens: this.lens,
       place: this.place,

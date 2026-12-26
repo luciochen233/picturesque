@@ -477,6 +477,22 @@ describe("stacked series", () => {
     await waitFor(() => expect(ids()).toEqual([9, 10, 12]));
   });
 
+  it("counts the matches in a stack, and stacks them again", async () => {
+    const fake = new FakeLibrary([9, 2]);
+    // The best photo of the first series, 9, is not among the picks.
+    const pick = (photo_id: number) => ({ photo_id, flag: "pick" as const });
+    await fake.api.setDecisions([2, 4, 5].map(pick));
+    await open(fake);
+    await fireEvent.click(screen.getByTestId("toggle-stack"));
+    await fireEvent.click(screen.getByRole("button", { name: /^Picks/ }));
+    await waitFor(() => expect(ids()).toEqual([5]));
+    expect(screen.getByTestId("stack-toggle")).toHaveTextContent(/^3 of 9$/);
+    await fireEvent.click(screen.getByTestId("stack-toggle"));
+    await waitFor(() => expect(ids()).toEqual([2, 4, 5]));
+    await fireEvent.click(screen.getByTestId("stack-toggle"));
+    await waitFor(() => expect(ids()).toEqual([5]));
+  });
+
   it("opens every photo of a stacked series from the loupe's ribbon", async () => {
     await stack(4, 1);
     await waitFor(() => expect(ids()).toEqual([4, 5]));
@@ -862,6 +878,23 @@ describe("the four views", () => {
     expect(library.projects[7]).toEqual([1, 2, 4]);
     await press("z", cmd);
     await waitFor(() => expect(library.projects[7]).toEqual([1]));
+  });
+
+  it("filters by project in every view, and follows its photos", async () => {
+    await open(
+      new FakeLibrary([3, 2], { projects: { 4: [1, 2, 4], 5: [2] } }),
+      "photos",
+    );
+    const filter = await screen.findByTestId("filter-project");
+    await fireEvent.change(filter, { target: { value: "4" } });
+    await waitFor(() => expect(ids()).toEqual([1, 2, 4]));
+    await fireEvent.change(filter, { target: { value: "none" } });
+    await waitFor(() => expect(ids()).toEqual([3, 5]));
+
+    // A photo that joins a project is in none no more.
+    await library.overviews.addToProject(5, [3]);
+    emit({ type: "projects_changed", projects: 2 });
+    await waitFor(() => expect(ids()).toEqual([5]));
   });
 
   it("shows one notice at a time, the newest", async () => {

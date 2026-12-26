@@ -2,13 +2,16 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use chrono::NaiveDateTime;
-use picturesque_app::library::{CameraKey, PhotoQuery, PhotoSort};
+use picturesque_app::library::{
+    CameraKey, NumberRange, PhotoQuery, PhotoSort, SeriesFilter, SuggestedReject,
+};
 use picturesque_app::ports::catalog::{PhotoCatalog, PhotoScore};
 use picturesque_core::decision::{Decision, Flag, Rating};
 use picturesque_core::hash::ContentHash;
 use picturesque_core::media::MediaFormat;
 use picturesque_core::metadata::{Camera, CaptureMetadata, CaptureTime, Orientation, Place};
 use picturesque_core::photo::{Asset, NewPhoto, PhotoAssets, PhotoId};
+use picturesque_core::ranking::RejectReason;
 use picturesque_infra::catalog::SqliteCatalog;
 
 struct Spec {
@@ -592,10 +595,16 @@ fn queries_over_ten_thousand_photos_are_fast() {
         .map(|n| PhotoScore {
             eyes_closed: Some(n % 10 == 0),
             faces: (n % 3) as u32,
+            reject: (n % 5 == 0).then_some(RejectReason::Duplicate),
             ..score(n as i64 + 1, ((n * 7919) % 1000) as f32 / 1000.0)
         })
         .collect();
     c.replace_scores(&all_scores).unwrap();
+    // Series of four, and every fifth photo in none.
+    let series: Vec<_> = (0..10_000i64 / 5)
+        .map(|n| stored(&[1, 2, 3, 4].map(|i| PhotoId(n * 5 + i))))
+        .collect();
+    c.replace_series(&series).unwrap();
     let queries = [
         PhotoQuery::default(),
         PhotoQuery {
@@ -629,6 +638,31 @@ fn queries_over_ten_thousand_photos_are_fast() {
             from: Some("2025-06-01".into()),
             to: Some("2025-06-30".into()),
             sort: Some(PhotoSort::CapturedAsc),
+            ..Default::default()
+        },
+        PhotoQuery {
+            series: Some(SeriesFilter::Undecided),
+            ..Default::default()
+        },
+        PhotoQuery {
+            series: Some(SeriesFilter::Decided),
+            collapse_series: Some(true),
+            ..Default::default()
+        },
+        PhotoQuery {
+            suggested_rejects: Some(vec![SuggestedReject::Blurred, SuggestedReject::Duplicate]),
+            no_project: Some(true),
+            ..Default::default()
+        },
+        PhotoQuery {
+            faces: Some(NumberRange {
+                min: Some(2.0),
+                max: Some(3.0),
+            }),
+            iso: Some(NumberRange {
+                min: Some(100.0),
+                max: None,
+            }),
             ..Default::default()
         },
         // Every photo at its own time.
@@ -1530,9 +1564,6 @@ fn facets_count_the_series_left_to_decide() {
 
 #[test]
 fn suggested_rejects_show_until_the_photo_is_decided() {
-    use picturesque_app::library::SuggestedReject;
-    use picturesque_core::ranking::RejectReason;
-
     let c = sample();
     c.replace_scores(&[
         PhotoScore {

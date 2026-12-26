@@ -81,6 +81,14 @@
       .filter(Boolean)
       .join(" · "),
   );
+
+  const stackLabel = $derived.by(() => {
+    if (!stack) return "";
+    if (stack.expanded) return t("tile.stack");
+    return stack.count === stack.of
+      ? t("tile.unstack", { count: stack.total })
+      : t("tile.unstackMatching");
+  });
 </script>
 
 <!-- The timeline draws series frames behind tiles. -->
@@ -169,16 +177,17 @@
       class="stack"
       data-testid="stack-toggle"
       aria-expanded={stack.expanded}
-      title={stack.expanded
-        ? t("tile.stack")
-        : t("tile.unstack", { count: stack.total })}
-      aria-label={stack.expanded
-        ? t("tile.stack")
-        : t("tile.unstack", { count: stack.total })}
+      title={stackLabel}
+      aria-label={stackLabel}
       onclick={() => onstack?.()}
       ><Icon name="rectangle-stack" />{stack.expanded
         ? ""
-        : stack.count}</button
+        : stack.count === stack.of
+          ? stack.count
+          : t("tile.stackCount", {
+              count: stack.count,
+              total: stack.of,
+            })}</button
     >
   {/if}
 </div>
