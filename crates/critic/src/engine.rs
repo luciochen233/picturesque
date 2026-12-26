@@ -15,6 +15,9 @@ use llama_cpp_2::mtmd::{
     MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputChunks, MtmdInputText, mtmd_default_marker,
 };
 use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::token::LlamaToken;
+use llama_cpp_2::token::data::LlamaTokenData;
+use llama_cpp_2::token::data_array::LlamaTokenDataArray;
 use llama_cpp_2::{LlamaBackendDeviceType, LogOptions, json_schema_to_grammar};
 use picturesque_core::base64;
 use picturesque_core::critic_protocol::{HelperReply, HelperRequest};
@@ -224,19 +227,19 @@ impl Engine {
         // A grammar from the schema makes the reply valid JSON.
         let grammar = json_schema_to_grammar(&request.schema)
             .map_err(|e| format!("invalid reply schema: {e}"))?;
-        let mut sampler = LlamaSampler::chain_simple([
-            LlamaSampler::grammar(llama, &grammar, "root").map_err(|e| e.to_string())?,
-            LlamaSampler::temp(TEMPERATURE),
-            LlamaSampler::dist(0x5EED),
-        ]);
+        let mut writer = Writer {
+            grammar: LlamaSampler::grammar(llama, &grammar, "root").map_err(|e| e.to_string())?,
+            choice: LlamaSampler::chain_simple([
+                LlamaSampler::temp(TEMPERATURE),
+                LlamaSampler::dist(0x5EED),
+            ]),
+        };
         let vocab = llama.vocab();
         let mut text = Vec::new();
         let mut batch = LlamaBatch::new(1, 1);
         let end = n_past + i32::try_from(request.max_tokens).unwrap_or(i32::MAX);
         for position in n_past..end {
-            // `sample` also accepts the token: accepting it again breaks
-            // the grammar, and llama.cpp aborts.
-            let token = sampler.sample(&ctx, -1);
+            let token = writer.next(&ctx)?;
             if vocab.is_eog(token) {
                 break;
             }
@@ -252,6 +255,41 @@ impl Engine {
             String::from_utf8_lossy(&text).into_owned(),
             loaded.device.clone(),
         ))
+    }
+}
+
+/// Chooses the reply's tokens.
+struct Writer {
+    /// Keeps the reply valid JSON of the schema.
+    grammar: LlamaSampler,
+    choice: LlamaSampler,
+}
+
+impl Writer {
+    /// The token after the last evaluated one.
+    ///
+    /// Holding the whole vocabulary against the grammar takes 15 to 30 ms, up
+    /// to as long as the model itself. So one token is chosen first, and the
+    /// others are only looked at when it does not fit, which leaves the odds
+    /// of each the same.
+    fn next(&mut self, ctx: &LlamaContext) -> Result<LlamaToken, String> {
+        let mut choose = |mut from: LlamaTokenDataArray| {
+            from.apply_sampler(&mut self.choice);
+            from.selected_token()
+                .ok_or_else(|| "the model chose no token".to_owned())
+        };
+        let mut token = choose(ctx.token_data_array_ith(-1))?;
+        let mut alone = LlamaTokenDataArray::new(vec![LlamaTokenData::new(token, 1.0, 0.0)], false);
+        alone.apply_sampler(&mut self.grammar);
+        if alone.data[0].logit() == f32::NEG_INFINITY {
+            let mut fitting = ctx.token_data_array_ith(-1);
+            fitting.apply_sampler(&mut self.grammar);
+            token = choose(fitting)?;
+        }
+        self.grammar
+            .try_accept(token)
+            .map_err(|e| format!("the reply left its schema: {e}"))?;
+        Ok(token)
     }
 }
 
