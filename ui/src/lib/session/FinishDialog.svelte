@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import * as api from "../api";
   import type { ColorLabel, FinishResult, FinishStatus } from "../api";
 
@@ -67,7 +67,7 @@
           <span class="error-text"
             >{t("finish.failed", {
               sidecars: t("count.sidecars", { count: result.failed }),
-              error: result.error ?? "",
+              error: backendText(result.error ?? ""),
             })}</span
           >
         {:else}

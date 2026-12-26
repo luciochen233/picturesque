@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import * as api from "../api";
   import type { ClearPlan, ClearResult } from "../api";
   import { formatSize } from "../ai/models.svelte";
@@ -81,7 +81,7 @@
         <p class="error-text" data-testid="clear-kept">
           {t(result.kept.length > 1 ? "clear.keptMore" : "clear.kept", {
             photos: t("count.photos", { count: result.kept.length }),
-            reason: result.kept[0]!.reason,
+            reason: backendText(result.kept[0]!.reason),
           })}
         </p>
       {/if}

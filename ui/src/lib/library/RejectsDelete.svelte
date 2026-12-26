@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api";
   import type { RejectDeletePlan, RejectDeleteStatus } from "../api";
@@ -132,7 +132,7 @@
             </p>
             <ul>
               {#each status.kept.slice(0, 5) as kept (kept.photo_id)}
-                <li>{kept.reason}</li>
+                <li>{backendText(kept.reason)}</li>
               {/each}
               {#if status.kept.length > 5}
                 <li>

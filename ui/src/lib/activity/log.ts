@@ -12,8 +12,9 @@ export interface LogLine {
  * name such as `2026-10-12`.
  */
 export function logLine(message: string): LogLine {
-  const at = message.indexOf(": ");
-  const subject = at > 0 ? message.slice(0, at) : null;
-  const rest = at > 0 ? message.slice(at + 2) : message;
+  // A translation may use a full-width colon.
+  const [, before, colon] = /^(.+?)(: |：)/s.exec(message) ?? [];
+  const subject = before ?? null;
+  const rest = message.slice((before ?? "").length + (colon ?? "").length);
   return { subject, detail: rest.split(/(?<=\/)/) };
 }

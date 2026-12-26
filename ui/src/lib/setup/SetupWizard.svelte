@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api";
   import type {
@@ -229,7 +229,7 @@
                 bind:group={template}
               />
               <span class="preset-text">
-                <span>{preset.label}</span>
+                <span>{backendText(preset.label)}</span>
                 <code>{preset.template}</code>
               </span>
             </label>

@@ -85,8 +85,6 @@ What not to translate
 
 - File names and paths.
 - Product names.
-- Messages from the Rust backend (errors, explanations, preset labels,
-  template previews); they stay English for now.
 
 Where a sentence surrounds an input, it is split into a message before and
 one after the input; keep that split in translations.
@@ -102,14 +100,146 @@ so keep messages out of script string literals too. Names that read the
 same in every language (``RAW``, ``Ollama``) are listed in ``ALLOWED`` in
 that test.
 
+Texts of the backend
+--------------------
+
+The Rust backend writes its texts in English: errors, the log, why a photo
+got its score, the advice in Insights, what a model is for. The interface
+translates them where it shows them. Every such text goes through
+``backendText()`` (errors do so in ``ApiError.from``):
+
+.. code-block:: html
+
+   <span>{backendText(model.purpose)}</span>
+
+``backend/texts.ts`` lists the English texts as they stand in the Rust code,
+with ``{name}`` for what is filled in there; ``backend/<code>.ts`` maps them
+to a language. A value filled in may be such a text itself, and texts that
+the backend puts together (``…; …``, ``name: …``, two sentences) are found
+piece by piece. An unknown text stays English.
+
+After changing or adding a visible text in Rust, update the list. A test
+fails for a listed text that no longer stands in the Rust code.
+
 Adding a language
 -----------------
 
 #. Create ``ui/src/lib/i18n/messages/<code>.ts`` exporting a ``Catalog``.
-#. Register it in ``LANGUAGES`` in ``languages.ts`` with the language's own
-   name, for example ``"Українська"``.
-#. Translate any subset of the keys; missing keys fall back to English.
+#. Create ``ui/src/lib/i18n/backend/<code>.ts`` exporting a
+   ``BackendCatalog`` (optional).
+#. Register them in ``LANGUAGES`` in ``languages.ts`` with the language's own
+   name, for example ``"Українська"``. The code is a BCP 47 code; add the
+   script where a language has several (``zh-Hans``). A system set to
+   ``zh-CN`` or ``zh-SG`` finds it, one set to ``zh-TW`` does not.
+#. Translate any subset of the texts; missing ones fall back to English.
+   Once a language is complete, add it to ``COMPLETE`` in
+   ``languages.test.ts``, and the tests keep it so.
 #. Run ``npm run check -w ui`` and ``npm test -w ui``.
 #. Open a pull request.
 
 The project does not accept a Russian translation.
+
+Simplified Chinese
+------------------
+
+Use these words, as in Lightroom and macOS, and address the user as 你:
+
+.. list-table::
+   :header-rows: 1
+
+   * - English
+     - 中文
+   * - pick / picked / picks (the flag)
+     - 留用 / 已留用 / 留用照片
+   * - auto-pick, auto-picked
+     - 自动留用
+   * - reject / rejected / rejects (the flag)
+     - 排除 / 已排除 / 已排除的照片
+   * - undecided, unflagged, no flag
+     - 未决定
+   * - flag
+     - 旗标
+   * - select / selected / selection (ticked photos; NOT the same as picked!)
+     - 选中 / 已选中 / 选中的照片
+   * - keeper
+     - 留用照片
+   * - cull, culling
+     - 选片
+   * - series
+     - 系列
+   * - best of series
+     - 系列最佳
+   * - time group, gap
+     - 时间组，间隔
+   * - stack / stacked / unstack
+     - 堆叠 / 已堆叠 / 取消堆叠
+   * - split / merge
+     - 拆分 / 合并
+   * - loupe
+     - 放大视图
+   * - grid
+     - 网格
+   * - compare, side by side, flip
+     - 比较，并排，翻看
+   * - thumbnail, preview
+     - 缩略图，预览
+   * - Photos / Series / Calendar / Projects (views)
+     - 照片 / 系列 / 日历 / 项目
+   * - Library / Activity / Statistics / Insights / Settings (tabs)
+     - 图库 / 活动 / 统计 / 洞察 / 设置
+   * - critique (noun and verb), critic
+     - 点评，AI 点评
+   * - critique style, main style
+     - 点评风格，主风格
+   * - Professional / Amateur / Beginner / Backup-worthy
+     - 专业 / 业余 / 新手 / 值得备份
+   * - rubric
+     - 点评标准
+   * - rating (a critique's)
+     - 评分
+   * - star rating, stars
+     - 星级，星
+   * - score, quality
+     - 得分，质量
+   * - aesthetic / sharpness / exposure / noise
+     - 美学 / 锐度 / 曝光 / 噪点
+   * - strengths / flaws, weaknesses / tips, advice
+     - 优点 / 不足 / 建议
+   * - taste (the user's learned preference)
+     - 个人品味
+   * - background (of a task) / background (in a photo)
+     - 后台 / 背景
+   * - analyze, analysis, scan
+     - 分析，分析，扫描
+   * - library (photo collection), catalog (database)
+     - 图库，目录
+   * - import, import folder, watch a folder
+     - 导入，导入文件夹，监视文件夹
+   * - originals (source files)
+     - 原始文件
+   * - sidecar
+     - 附属文件
+   * - cull a folder in place
+     - 就地选片
+   * - export
+     - 导出
+   * - people, person, face
+     - 人物，人物，人脸
+   * - closed eyes / soft face, soft eyes
+     - 闭眼 / 人脸不清晰，眼睛不清晰
+   * - camera / lens / aperture / shutter speed / focal length
+     - 相机 / 镜头 / 光圈 / 快门速度 / 焦距
+   * - download / remove (a model)
+     - 下载 / 移除
+   * - undo / redo
+     - 撤销 / 重做
+   * - delete permanently
+     - 永久删除
+   * - color label
+     - 颜色标签
+   * - server (local AI server)
+     - 服务器
+
+A pick is 留用, a photo that is only selected 选中; never use one for the
+other. Put a space between Chinese and Latin letters or digits, and use
+full-width punctuation.

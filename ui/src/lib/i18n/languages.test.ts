@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BACKEND_TEXTS } from "./backend/texts";
 import { INLINE_TAGS, type Message } from "./format";
 import { LANGUAGES, sourceMessages, type MessageKey } from "./languages";
 
@@ -32,11 +33,33 @@ function tags(text: string): string[] | null {
   return open.length === 0 ? found : null;
 }
 
+/** Languages that are complete, and stay so: a new English text needs its
+ * translation too. Others may translate any part. */
+const COMPLETE = ["zh-Hans"];
+
 const translated = Object.entries(LANGUAGES).flatMap(([code, language]) =>
   Object.entries(language.messages).map(
     ([key, message]) => [code, key as MessageKey, message] as const,
   ),
 );
+
+describe.each(COMPLETE)("%s is complete", (code) => {
+  const language = LANGUAGES[code]!;
+
+  it("has every message", () => {
+    const missing = Object.keys(sourceMessages).filter(
+      (key) => !Object.hasOwn(language.messages, key),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("has every text of the backend", () => {
+    const missing = BACKEND_TEXTS.filter(
+      (text) => !Object.hasOwn(language.backend ?? {}, text),
+    );
+    expect(missing).toEqual([]);
+  });
+});
 
 describe("message catalogs", () => {
   it.each(translated)("%s %s matches English", (_code, key, message) => {

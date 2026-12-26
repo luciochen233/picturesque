@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import * as api from "../api";
   import type { OriginalsPlan, OriginalsStatus } from "../api";
   import { formatSize } from "../ai/models.svelte";
@@ -110,7 +110,7 @@
           </p>
           <ul>
             {#each status.kept.slice(0, 5) as kept (kept.photo_id)}
-              <li>{kept.reason}</li>
+              <li>{backendText(kept.reason)}</li>
             {/each}
             {#if status.kept.length > 5}
               <li>{t("common.andMore", { count: status.kept.length - 5 })}</li>

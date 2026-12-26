@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { i18n, t, type MessageKey } from "../i18n";
+  import { backendText, i18n, t, type MessageKey } from "../i18n";
   import Icon from "../components/Icon.svelte";
   import { logLine } from "./log";
   import type {
@@ -184,9 +184,14 @@
       case "imported":
         return t("activity.outcome.imported");
       case "duplicate":
-        return job.error ?? t("activity.outcome.duplicate");
+        return (
+          (job.error && backendText(job.error)) ??
+          t("activity.outcome.duplicate")
+        );
       case "failed":
-        return job.error ?? t("activity.outcome.failed");
+        return (
+          (job.error && backendText(job.error)) ?? t("activity.outcome.failed")
+        );
     }
   }
 </script>
@@ -230,7 +235,7 @@
       </div>
     {:else if status?.paused}
       <p class="notice" data-testid="paused">
-        {t("activity.paused", { reason: status.paused })}
+        {t("activity.paused", { reason: backendText(status.paused) })}
       </p>
     {/if}
     {#if analysis && analysis.analyzed < analysis.total && canRunNow(analysis.paused)}
@@ -485,7 +490,7 @@
     {:else}
       <ol class="entries" data-testid="log">
         {#each pipeline.log as entry (entry.id)}
-          {@const line = logLine(entry.message)}
+          {@const line = logLine(backendText(entry.message))}
           <li class={entry.level}>
             <time datetime={entry.at}>{time(entry.at)}</time>
             <span class="subject" class:plain={!line.subject}>

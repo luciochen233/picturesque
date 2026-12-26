@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t, type MessageKey } from "../i18n";
+  import { backendText, T, t, type MessageKey } from "../i18n";
   import * as api from "../api";
   import type { ExportStatus, PhotoQuery } from "../api";
   import PathInput from "../components/PathInput.svelte";
@@ -199,7 +199,7 @@
           <p class="error-text" data-testid="export-failed">
             {t("export.failed", {
               count: status.failed.length,
-              error: status.failed[0]!.error,
+              error: backendText(status.failed[0]!.error),
             })}
           </p>
         {/if}

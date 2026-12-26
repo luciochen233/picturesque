@@ -63,9 +63,19 @@ export function render(
   return fill(locale, choose(locale, message, params), params);
 }
 
+/** The script a language is written in ("zh-TW" → "Hant"). */
+function scriptOf(language: string): string | undefined {
+  try {
+    return new Intl.Locale(language).maximize().script;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The best of `available` languages for the user's `preferred` ones
  * (`navigator.languages`): an exact match, then the same base language
- * ("uk-UA" → "uk"), else `fallback`. */
+ * ("uk-UA" → "uk") in the same script ("zh-CN" → "zh-Hans", but not
+ * "zh-TW"), else `fallback`. */
 export function matchLanguage(
   preferred: readonly string[],
   available: readonly string[],
@@ -76,7 +86,12 @@ export function matchLanguage(
     const exact = lower.indexOf(want.toLowerCase());
     if (exact >= 0) return available[exact]!;
     const base = want.toLowerCase().split("-")[0]!;
-    const same = lower.findIndex((a) => a.split("-")[0] === base);
+    const script = scriptOf(want);
+    const same = lower.findIndex(
+      (a, i) =>
+        a.split("-")[0] === base &&
+        (a.split("-").length === 1 || scriptOf(available[i]!) === script),
+    );
     if (same >= 0) return available[same]!;
   }
   return fallback;

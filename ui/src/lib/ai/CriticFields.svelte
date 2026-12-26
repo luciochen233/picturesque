@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import type {
     BackgroundCritiqueStatus,
     CriticEngine,
@@ -171,7 +171,7 @@
             <a href={s.license_url} target="_blank" rel="noreferrer"
               >{s.license}</a
             >
-            · {s.note}
+            · {backendText(s.note)}
           </li>
         {/each}
       </ul>
@@ -184,11 +184,11 @@
       {:else if !status}
         {t("settings.ai.checking")}
       {:else if status.problem}
-        <span class="problem">{status.problem}</span>
+        <span class="problem">{backendText(status.problem)}</span>
       {:else if status.reachable && status.backend === "builtin"}
         {t("critic.readyBuiltin")}
       {:else if status.reachable}
-        {t("critic.ready", { model: status.model })}
+        {t("critic.ready", { model: backendText(status.model) })}
       {/if}
       {#if !unsaved}
         <button class="link" onclick={oncheck} data-testid="critic-check"

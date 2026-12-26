@@ -1,3 +1,4 @@
+import { backendText } from "../i18n";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 
 /** A failed command, mirroring `picturesque_app::api::ApiError`. */
@@ -10,10 +11,12 @@ export class ApiError extends Error {
     this.code = code;
   }
 
-  /** Converts anything a transport rejects with into an `ApiError`. */
+  /** Converts anything a transport rejects with into an `ApiError`, its
+   * message in the interface language. */
   static from(value: unknown): ApiError {
     if (value instanceof ApiError) return value;
-    if (isApiErrorShape(value)) return new ApiError(value.code, value.message);
+    if (isApiErrorShape(value))
+      return new ApiError(value.code, backendText(value.message));
     return new ApiError(
       "internal",
       value instanceof Error ? value.message : String(value),

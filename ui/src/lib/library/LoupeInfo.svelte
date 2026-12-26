@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { backendText, t } from "../i18n";
   import Icon from "../components/Icon.svelte";
   import Critique from "./Critique.svelte";
   import { seriesLabel } from "./series-label";
@@ -253,7 +253,7 @@
               />{:else if reason.tone === "bad"}<Icon
                 name="x-mark"
               />{:else}•{/if}</span
-          >{reason.text}
+          >{backendText(reason.text)}
         </li>
       {/each}
     </ul>

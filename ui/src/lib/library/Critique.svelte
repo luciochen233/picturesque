@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { t } from "../i18n";
+  import { backendText, t } from "../i18n";
   import { styleName, STYLES } from "../ai/styles";
   import CritiqueAdvice from "./CritiqueAdvice.svelte";
   import { critiqueStyle } from "./critique-style.svelte";
@@ -148,7 +148,7 @@
       {/if}
       {#if !keeps}<CritiqueAdvice {critique} />{/if}
       <p class="muted by">
-        {t("critique.by", { model: critique.model })}
+        {t("critique.by", { model: backendText(critique.model) })}
         {#if critique.outdated}
           <span data-testid="critique-outdated">{t("critique.outdated")} </span>
         {/if}
@@ -166,7 +166,7 @@
         onclick={(e) => void ask(e, false)}
         data-testid="critique-run"
         title={t(keeps ? "critique.keepRunTitle" : "critique.runTitle", {
-          model: status.model,
+          model: backendText(status.model),
         })}
         >{busy
           ? t("critique.running")
@@ -175,7 +175,9 @@
       {#if busy}
         <p class="muted">{t("critique.slow")}</p>
       {:else if status.problem}
-        <p class="muted" data-testid="critique-problem">{status.problem}</p>
+        <p class="muted" data-testid="critique-problem">
+          {backendText(status.problem)}
+        </p>
       {/if}
     {/if}
     {#if error}

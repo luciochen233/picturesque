@@ -1,5 +1,5 @@
 import type { AnalysisStatus, PipelineStatus } from "../api";
-import { t } from "../i18n";
+import { backendText, t } from "../i18n";
 import { pauseText } from "./pause";
 
 /** What the header's progress ring shows. */
@@ -21,7 +21,7 @@ function importLine(p: PipelineStatus | null): string | null {
   if (!p) return null;
   if (p.paused && p.queued > 0)
     return t("ring.importPausedLine", {
-      reason: p.paused,
+      reason: backendText(p.paused),
       photos: photos(p.queued),
     });
   if (p.queued > 0) {

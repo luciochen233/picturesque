@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { i18n, T, t } from "../i18n";
+  import { backendText, i18n, T, t } from "../i18n";
   import type { Issue, LibraryInsights } from "../api";
   import {
     byId,
@@ -38,9 +38,9 @@
     <ul class="advice">
       {#each insights.advice as item (item.issue)}
         <li data-testid={`insights-advice-${item.issue}`}>
-          <h4>{item.title}</h4>
-          <p>{item.text}</p>
-          <p class="muted note">{item.evidence}</p>
+          <h4>{backendText(item.title)}</h4>
+          <p>{backendText(item.text)}</p>
+          <p class="muted note">{backendText(item.evidence)}</p>
           {@render photos(item.issue, item.examples)}
         </li>
       {/each}
@@ -96,7 +96,7 @@
             params={{
               issue: t(ISSUES[habit.issue]),
               lift: habit.lift.toFixed(1),
-              label: habit.label,
+              label: backendText(habit.label),
             }}
           />
           <span class="muted"

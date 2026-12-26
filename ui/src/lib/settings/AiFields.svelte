@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { backendText, t } from "../i18n";
   import type { AiStatus, Provider, ProviderChoice } from "../api";
   import ModelList from "../ai/ModelList.svelte";
 
@@ -45,7 +45,9 @@
         {t("settings.ai.notWorking")}
       {/if}
       {#if ai.problem}
-        <span class="problem" title={ai.problem}>{ai.problem}</span>
+        <span class="problem" title={backendText(ai.problem)}
+          >{backendText(ai.problem)}</span
+        >
       {/if}
     </p>
   {:else}

@@ -1,5 +1,8 @@
+import type { BackendText } from "./backend/texts";
+import { zhHansBackend } from "./backend/zh-Hans";
 import type { Message } from "./format";
 import { en } from "./messages/en";
+import { zhHans } from "./messages/zh-Hans";
 
 type English = typeof en;
 export type MessageKey = keyof English;
@@ -29,10 +32,15 @@ export type ArgsOf<K extends MessageKey> = keyof ParamsOf<K> extends never
 /** A translation: any key it lacks falls back to English. */
 export type Catalog = Partial<Record<MessageKey, Message>>;
 
+/** Translations of texts the backend writes, by their English text; any it
+ * lacks stays English. */
+export type BackendCatalog = Partial<Record<BackendText, string>>;
+
 export type Language = {
   /** The language's own name for itself, e.g. "Українська". */
   name: string;
   messages: Catalog;
+  backend?: BackendCatalog;
 };
 
 export const SOURCE_LANGUAGE = "en";
@@ -41,6 +49,11 @@ export const SOURCE_LANGUAGE = "en";
  * (docs/development/translations.rst). */
 export const LANGUAGES: Record<string, Language> = {
   en: { name: "English", messages: en },
+  "zh-Hans": {
+    name: "简体中文",
+    messages: zhHans,
+    backend: zhHansBackend,
+  },
 };
 
 export { en as sourceMessages };

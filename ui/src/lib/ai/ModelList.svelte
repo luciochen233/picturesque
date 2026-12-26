@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { backendText, t } from "../i18n";
   import * as api from "../api";
   import ExternalLink from "../components/ExternalLink.svelte";
   import { formatSize, Models } from "./models.svelte";
@@ -19,8 +19,8 @@
   {#each models.list as model (model.id)}
     <div class="model" data-testid="model" data-model-id={model.id}>
       <div class="about">
-        <strong>{model.name}</strong>
-        <span class="muted">{model.purpose}</span>
+        <strong>{backendText(model.name)}</strong>
+        <span class="muted">{backendText(model.purpose)}</span>
         <span class="meta muted">
           {formatSize(model.size)} ·
           <ExternalLink href={model.license_url}>{model.license}</ExternalLink>

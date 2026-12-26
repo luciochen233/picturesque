@@ -1,7 +1,9 @@
+import { translatorOf } from "./backend";
 import {
   choose,
   fill,
   matchLanguage,
+  render,
   segments,
   type Params,
   type Segment,
@@ -74,6 +76,26 @@ export class I18n {
     }));
   }
 
+  /** A text the backend wrote in English, in the current language as far
+   * as the translation has it. */
+  backend(text: string): string {
+    const language = this.language;
+    const { messages, backend } = this.languages[language] ?? {};
+    if (!backend) return text;
+    const joined =
+      (key: "backend.sentences" | "backend.clauses" | "backend.about") =>
+      (first: string, second: string) =>
+        render(language, messages?.[key] ?? sourceMessages[key], {
+          first,
+          second,
+        });
+    return translatorOf(backend, {
+      sentences: joined("backend.sentences"),
+      clauses: joined("backend.clauses"),
+      about: joined("backend.about"),
+    }).translate(text);
+  }
+
   private text(key: MessageKey, params: Params): string {
     const language = this.language;
     const message =
@@ -91,4 +113,10 @@ export const i18n = new I18n(
 /** Shorthand for `i18n.t`; reactive in templates and `$derived`. */
 export function t<K extends MessageKey>(key: K, ...args: ArgsOf<K>): string {
   return i18n.t(key, ...args);
+}
+
+/** Shorthand for `i18n.backend`: put every text the backend wrote through
+ * it before showing it (docs/development/translations.rst). */
+export function backendText(text: string): string {
+  return i18n.backend(text);
 }

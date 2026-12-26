@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import type { TemplatePresetView, TemplatePreview } from "../api";
   import PathInput from "../components/PathInput.svelte";
   import type { SettingsForm } from "./settings-form.svelte";
@@ -43,7 +43,7 @@
     onchange={(e) => choosePreset(e.currentTarget.value)}
   >
     {#each presets as preset (preset.id)}
-      <option value={preset.id}>{preset.label}</option>
+      <option value={preset.id}>{backendText(preset.label)}</option>
     {/each}
     <option value="custom" disabled={presetId !== "custom"}
       >{t("settings.custom")}</option
@@ -59,13 +59,13 @@
 
   {#if preview?.error}
     <p class="error-text" role="alert" data-testid="template-error">
-      {preview.error}
+      {backendText(preview.error)}
     </p>
   {:else if preview}
     <ul class="examples" data-testid="template-preview">
       {#each preview.examples as example (example.description)}
         <li>
-          <span class="muted">{example.description}</span>
+          <span class="muted">{backendText(example.description)}</span>
           {#each example.paths as path (path)}
             <code>{path}</code>
           {/each}

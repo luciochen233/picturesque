@@ -9,8 +9,9 @@ invalid.
 Language
 --------
 
-The interface language follows the system language. It can be chosen in
-Settings, under **Language**, and applies at once. The choice is stored on
+The interface is available in English and Simplified Chinese (简体中文). It
+follows the system language and can be chosen in Settings, under
+**Language**, which applies at once. The choice is stored on
 this computer only, not in the settings file.
 
 .. _reference-settings-library-root:

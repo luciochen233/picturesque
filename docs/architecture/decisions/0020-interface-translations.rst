@@ -48,10 +48,30 @@ A small in-house typed lookup in ``ui/src/lib/i18n/``.
   other UI preferences; it is not part of the command API or the settings
   file.
 
-Out of scope: backend-generated text stays English for now, and so does
-the output language of the critic (ADR-0016).
+Out of scope at first: backend-generated text and the output language of
+the critic (ADR-0016). Both were added later, see below.
 
 The project does not accept a Russian translation.
+
+Amendment: texts of the backend (2026-12-26)
+--------------------------------------------
+
+With the first full translation, Simplified Chinese, about 290 texts from
+the Rust backend stood out in English.
+
+- The backend goes on writing English, and the interface translates what it
+  shows (``backendText()``), looking the English text up in a table per
+  language. Templates (``There is no photo {id}.``) match with something
+  filled in. What is not found stays English.
+- A test compares the listed texts with the Rust sources, so a text that
+  changes in Rust does not lose its translation unnoticed.
+- Where a language is written in more than one script, its code names the
+  script, and the system's language only matches the same script.
+
+Rejected: a code with parameters for every text in the command API. It is
+cleaner, and used where the interface decides by it (``PauseReason``), but
+would have changed every error type of the backend and most of its tests for
+the same result on screen.
 
 Alternatives considered
 -----------------------

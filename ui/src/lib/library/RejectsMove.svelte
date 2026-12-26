@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { T, t } from "../i18n";
+  import { backendText, T, t } from "../i18n";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api";
   import type { RejectMovePlan, RejectMoveResult } from "../api";
@@ -125,8 +125,10 @@
   <span class="error-text" role="alert">{error}</span>
 {/if}
 {#if result && result.failed.length > 0 && !undone}
-  <span class="error-text" title={result.failed.map((f) => f.error).join("\n")}
-    >{result.failed[0]!.error}</span
+  <span
+    class="error-text"
+    title={result.failed.map((f) => backendText(f.error)).join("\n")}
+    >{backendText(result.failed[0]!.error)}</span
   >
 {/if}
 

@@ -41,10 +41,17 @@ describe("matchLanguage", () => {
     [[], "en"],
     [["pt-BR"], "pt-BR"],
     [["pt-PT"], "pt-BR"],
+    [["zh-CN"], "zh-Hans"],
+    [["zh-Hans-US", "en-US"], "zh-Hans"],
+    [["zh"], "zh-Hans"],
+    // Traditional Chinese is another script; the next language counts.
+    [["zh-TW", "uk"], "uk"],
+    [["zh-Hant-HK"], "en"],
+    [["not a language!", "uk"], "uk"],
   ])("%j → %s", (preferred, language) => {
-    expect(matchLanguage(preferred, ["en", "uk", "pt-BR"], "en")).toBe(
-      language,
-    );
+    expect(
+      matchLanguage(preferred, ["en", "uk", "pt-BR", "zh-Hans"], "en"),
+    ).toBe(language);
   });
 });
 

@@ -289,6 +289,10 @@ export const en = {
   "ring.analysisPaused": "Analysis paused",
   "ring.analyzing": "Analyzing {done} / {total}",
   "ring.upToDate": "Up to date",
+  // How translated texts of the backend are put together (backend.ts).
+  "backend.sentences": "{first} {second}",
+  "backend.clauses": "{first}; {second}",
+  "backend.about": "{first}: {second}",
   // Why background work waits (activity/pause.ts), after "paused: ".
   "pause.inUse": {
     one: "until nobody has used the computer for {count} minute",
