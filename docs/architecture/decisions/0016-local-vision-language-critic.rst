@@ -477,7 +477,9 @@ nothing. A missing translation does not make a critique outdated: translating
 a whole library takes hours, and what the English text says is still true. The
 background critic translates existing critiques only when told to
 (``critic.translate_existing``), without judging the photos again. When a
-translation fails, the critique is kept in English.
+translation fails, the critique is kept in English. A translated piece of
+advice that names a number the English one lacks is left out: the model
+sometimes adds an example, such as an aperture the lens does not have.
 
 A language needs its name and a few lines on terms and tone in
 ``crates/app/src/language/``. The cost is a second reply per critique, a few

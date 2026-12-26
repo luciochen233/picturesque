@@ -15,8 +15,8 @@ space between Chinese and Latin letters or digits. Usual terms: 构图 compositi
 主体 subject, 光线 light, 逆光 backlight, 曝光 exposure, 过曝 overexposed, 高光 highlights, 暗部 shadows, \
 对焦 focus, 景深 depth of field, 虚化 blur, 更大的光圈 wider aperture, 更小的光圈 narrower aperture, \
 f 值 f-number, 快门速度 shutter speed, 噪点 noise, 白平衡 white balance, 裁剪 crop, 拉直 straighten, \
-地平线 horizon, 三分线 rule of thirds, 引导线 leading lines, 杂乱 cluttered, 好看 flattering, 抓拍 candid, 瞬间 moment, \
-连拍 burst.",
+地平线 horizon, 三分线 rule of thirds, 引导线 leading lines, 杂乱 cluttered, \
+衬托人物 flattering the subjects, 抓拍 candid, 瞬间 moment, 连拍 burst.",
     tray: Tray {
         show: "显示 Picturesque Plus",
         quit: "退出",

@@ -91,7 +91,9 @@ impl Texts {
     }
 
     /// The translation of these texts in a model's reply; `None` when it is
-    /// none or a point is missing.
+    /// none or a point is missing. Advice that got a value of the
+    /// translator's own ("such as f/2.8") is left out: nothing checked that
+    /// one against the photo (`prompt/tips.rs`).
     pub(super) fn parse(&self, reply: &str) -> Option<Self> {
         let reply = reply.rsplit("</think>").next().unwrap_or(reply);
         let (start, end) = (reply.find('{')?, reply.rfind('}')?);
@@ -105,8 +107,31 @@ impl Texts {
                 .all(|((_, own), (_, new))| {
                     own.len() == new.len() && new.iter().all(|p| !p.trim().is_empty())
                 });
-        complete.then_some(t)
+        if !complete {
+            return None;
+        }
+        for (own, new) in [
+            (&self.fix_steps, &mut t.fix_steps),
+            (&self.improvements, &mut t.improvements),
+            (&self.camera_tips, &mut t.camera_tips),
+        ] {
+            let mut own = own.iter();
+            new.retain(|tip| own.next().is_some_and(|own| names_no_other_value(tip, own)));
+        }
+        Some(t)
     }
+}
+
+/// Whether every number in `tip` is in `own` too.
+fn names_no_other_value(tip: &str, own: &str) -> bool {
+    let own: Vec<&str> = numbers(own).collect();
+    numbers(tip).all(|n| own.contains(&n))
+}
+
+fn numbers(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .map(|n| n.trim_matches('.'))
+        .filter(|n| !n.is_empty())
 }
 
 /// The translator's instructions.
@@ -171,6 +196,27 @@ mod tests {
             assert_eq!(own.parse(&reply.to_string()), None, "{reply}");
         }
         assert_eq!(own.parse("no"), None);
+    }
+
+    #[test]
+    fn advice_with_a_value_the_english_lacks_is_left_out() {
+        for (own, new, kept) in [
+            ("Use a wider aperture.", "用更大的光圈（如 f/2.8）。", false),
+            ("Use a wider aperture.", "用更大的光圈。", true),
+            ("Try 1/250s at f/2.8.", "试试 f/2.8、1/250 s。", true),
+            ("Try 1/250s.", "试试 1/500 s。", false),
+            ("Crop 10% off.", "裁掉 10%。", true),
+        ] {
+            let own = Texts {
+                summary: "A party.".into(),
+                camera_tips: vec![own.into(), "Wait for a smile.".into()],
+                ..Texts::default()
+            };
+            let reply = json!({ "summary": "派对。", "camera_tips": [new, "等待笑容。"] });
+            let tips = own.parse(&reply.to_string()).unwrap().camera_tips;
+            assert_eq!(tips.len(), 1 + usize::from(kept), "{new}");
+            assert_eq!(tips.last().unwrap(), "等待笑容。");
+        }
     }
 
     #[test]
