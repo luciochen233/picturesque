@@ -243,6 +243,26 @@ fn waits_until_nobody_uses_the_computer() {
 }
 
 #[test]
+fn the_model_leaves_memory_when_work_stops() {
+    let (world, api, _ids) = setup(&[0, 1000], CriticIntensity::Full);
+    wait_for_idle(&api);
+    let step = || api.background_critic().step().unwrap();
+    let releases = || world.critic.releases.load(Ordering::Relaxed);
+    assert!(matches!(step(), Step::Critiqued(..)));
+    assert_eq!(releases(), 0);
+    // The user is back.
+    *world.computer.idle.lock().unwrap() = Some(Duration::ZERO);
+    assert!(matches!(step(), Step::Paused(_)));
+    assert!(matches!(step(), Step::Paused(_)));
+    assert_eq!(releases(), 1);
+    // Away again, until all is done.
+    *world.computer.idle.lock().unwrap() = None;
+    assert!(matches!(step(), Step::Critiqued(..)));
+    assert_eq!(step(), Step::Finished);
+    assert_eq!(releases(), 2);
+}
+
+#[test]
 fn run_now_does_not_wait_until_all_is_written() {
     let (world, api, ids) = setup(&[0, 1000], CriticIntensity::Gentle);
     wait_for_idle(&api);

@@ -63,7 +63,6 @@ impl BackgroundCritic {
     /// Sets why it waits; whether that changed.
     pub(super) fn set_paused(&self, reason: Option<PauseReason>) -> bool {
         let mut state = self.state.lock().expect("background lock");
-        state.started = false;
         let changed = state.paused != reason;
         state.paused = reason;
         changed

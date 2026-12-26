@@ -293,6 +293,7 @@ export const en = {
   },
   "pause.screenInUse": "an app keeps the screen on (a film, a call)",
   "pause.busy": "other programs keep the processor busy",
+  "pause.memory": "too little memory is free for the critic's model",
   "pause.import": "photos are being imported",
   "pause.analysis": "photos are being analyzed",
   "pause.battery": "the computer runs on battery",

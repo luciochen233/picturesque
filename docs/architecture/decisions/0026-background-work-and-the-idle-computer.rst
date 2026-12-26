@@ -38,6 +38,13 @@ before the start: afterwards it is the work's own. Workers ask again before
 each photo and every 30 seconds while they wait, so work stops with the
 photo at hand when the user comes back.
 
+**One kind of model in memory at a time.** Models of the analysis and the
+search leave memory a minute after their last use, and at once when the
+critic starts. The critic starts only when the computer has the memory its
+model takes, plus 2 GB, free (built-in model only; a server takes care of
+its own). When the background critic pauses or is done, the helper process
+ends, unless the user asked it something in the last five minutes.
+
 **Reasons are data** (``PauseReason``): a kind, worded by the interface.
 
 Alternatives considered

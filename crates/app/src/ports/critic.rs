@@ -85,4 +85,8 @@ pub trait Critic: Send + Sync {
     /// [`CriticError::Interrupted`]; does nothing otherwise, or where the
     /// backend cannot be interrupted (servers).
     fn interrupt(&self);
+    /// Gives back the memory of a built-in model that wrote background
+    /// critiques. Does nothing while it writes one, or when the user asked
+    /// it something lately.
+    fn release(&self);
 }

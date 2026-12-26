@@ -17,9 +17,13 @@ starts when all of this is true:
 - No app keeps the screen on, as films, calls and presentations do.
 - Other programs use less than half of the processor.
 - No photos are being imported or analyzed.
+- Enough memory is free: what the built-in model takes (4.5 GB) and 2 GB
+  for other programs. This holds also when the critic does not wait for an
+  idle computer.
 
 When you come back, it finishes the critique it is on, which takes a few
-seconds, and stops. It goes on where it was the next time.
+seconds, and stops. Its model leaves memory at once. It goes on where it
+was the next time.
 
 **Settings → Background work** sets what waits, and for how long
 (:ref:`reference-settings-idle`):

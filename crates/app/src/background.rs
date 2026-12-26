@@ -19,6 +19,9 @@ use crate::settings::IdleSettings;
 /// How often waiting work looks again whether it can start.
 pub const LOOK_AGAIN: Duration = Duration::from_secs(30);
 
+/// Memory that background work leaves to other programs, in bytes.
+const SPARE_MEMORY: u64 = 2_000_000_000;
+
 /// The share of the processor other programs may use when work that waits
 /// for an idle computer starts.
 const BUSY: f32 = 0.5;
@@ -35,6 +38,8 @@ pub enum PauseReason {
     ScreenInUse,
     /// Other programs keep the processor busy.
     Busy,
+    /// Too little memory is free for the critic's model.
+    Memory,
     /// Photos are being imported.
     Import,
     /// Photos are being analyzed.
@@ -58,12 +63,10 @@ impl PauseReason {
 
     /// Whether it ends without anybody doing something about it.
     pub fn passes(&self) -> bool {
-        match self {
-            Self::InUse { .. } | Self::ScreenInUse | Self::Busy | Self::Import | Self::Analysis => {
-                true
-            }
-            Self::Battery | Self::CacheFull | Self::CatalogFull | Self::Problem { .. } => false,
-        }
+        !matches!(
+            self,
+            Self::Battery | Self::CacheFull | Self::CatalogFull | Self::Problem { .. }
+        )
     }
 }
 
@@ -75,6 +78,7 @@ impl fmt::Display for PauseReason {
             }
             Self::ScreenInUse => "an app keeps the screen on",
             Self::Busy => "other programs keep the processor busy",
+            Self::Memory => "too little memory is free for the model",
             Self::Import => "photos are being imported",
             Self::Analysis => "photos are being analyzed",
             Self::Battery => "the computer runs on battery",
@@ -153,6 +157,14 @@ impl IdleGate {
         &*self.computer
     }
 
+    /// Whether `needed` more bytes of memory leave enough for other
+    /// programs. True where the system does not say.
+    pub fn has_memory(&self, needed: u64) -> bool {
+        self.computer
+            .free_memory()
+            .is_none_or(|free| free >= needed + SPARE_MEMORY)
+    }
+
     /// Why such work waits, or `None` when it may run. `started`: it runs
     /// already, so a busy processor is its own doing.
     pub fn waits(&self, settings: IdleSettings, started: bool) -> Option<PauseReason> {
@@ -224,6 +236,16 @@ mod tests {
             change(&computer);
             let gate = IdleGate::new(computer);
             assert_eq!(gate.waits(SETTINGS, false), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn leaves_memory_to_other_programs() {
+        let computer = Arc::new(FakeComputer::default());
+        let gate = IdleGate::new(computer.clone());
+        for (free, enough) in [(5_900_000_000, false), (6_000_000_000, true)] {
+            *computer.memory.lock().unwrap() = Some(free);
+            assert_eq!(gate.has_memory(4_000_000_000), enough, "{free}");
         }
     }
 

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::api::{Api, ApiErrorCode};
+use crate::background::PauseReason;
 use crate::ports::catalog::PhotoCatalog;
 use crate::settings::CriticPreset;
 use crate::settings::Settings;
@@ -783,4 +784,26 @@ fn a_new_critique_is_written_with_the_presets_prompt_and_key() {
         let view = shown(&api, id);
         assert_eq!(view["outdated"], false);
     }
+}
+
+#[test]
+fn the_background_waits_for_the_memory_the_model_takes() {
+    use background::Step;
+    let (world, api, id) = setup_builtin(true);
+    let mut settings = world.settings.load_settings().unwrap();
+    settings.critic.background = true;
+    settings.idle.critic = false;
+    world.settings.save_settings(&settings).unwrap();
+    let step = || api.background_critic().step().unwrap();
+    // Enough for the model files, not for its work and other programs.
+    *world.computer.memory.lock().unwrap() = Some(6_000_000_000);
+    assert_eq!(step(), Step::Paused(PauseReason::Memory));
+    // The user's own request is not refused.
+    api.call(
+        "critique_photo",
+        json!({ "photo_id": id, "style": "backup" }),
+    )
+    .unwrap();
+    *world.computer.memory.lock().unwrap() = Some(8_000_000_000);
+    assert!(matches!(step(), Step::Critiqued(..)));
 }

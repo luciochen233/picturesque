@@ -311,6 +311,12 @@ impl ModelService {
             .ok_or_else(|| ModelError::Unknown(id.to_owned()))
     }
 
+    /// The size of a model's files, in bytes.
+    pub fn size(&self, id: &str) -> Option<u64> {
+        let spec = self.spec(id).ok()?;
+        Some(spec.files.iter().map(|f| f.size).sum())
+    }
+
     fn installed(&self, spec: &ModelSpec) -> bool {
         spec.files.iter().all(|f| self.store.has(spec, f))
     }

@@ -5,6 +5,7 @@ import { t } from "../i18n";
 const TEXT = {
   screen_in_use: "pause.screenInUse",
   busy: "pause.busy",
+  memory: "pause.memory",
   import: "pause.import",
   analysis: "pause.analysis",
   battery: "pause.battery",

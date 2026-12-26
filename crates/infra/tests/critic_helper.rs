@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use picturesque_app::ports::critic::{Critic, CriticBackend, CriticError, CriticRequest};
+use picturesque_app::ports::critic::{Critic, CriticBackend, CriticError, CriticRequest, Throttle};
 use picturesque_core::critic_protocol::HelperRequest;
 use picturesque_infra::critic::{CriticAdapter, HelperCritic};
 use serde_json::json;
@@ -123,6 +123,26 @@ fn stops_the_helper_when_idle() {
     // And starts again when needed.
     assert_eq!(critic.ask(request(), None).unwrap(), "nice");
     assert_eq!(starts(dir.path()), 2);
+}
+
+#[test]
+fn releases_the_model_of_background_critiques_only() {
+    let _serial = serial();
+    let dir = tempfile::tempdir().unwrap();
+    let critic = HelperCritic::with_helper(Some(fake(dir.path(), DONE)), Duration::from_secs(60));
+    let background = Some(Throttle {
+        low_priority: false,
+        threads: None,
+    });
+    critic.release();
+    critic.ask(request(), background).unwrap();
+    critic.release();
+    assert!(!critic.is_running());
+    // The user asked something in between and may ask more.
+    critic.ask(request(), None).unwrap();
+    critic.ask(request(), background).unwrap();
+    critic.release();
+    assert!(critic.is_running());
 }
 
 #[test]

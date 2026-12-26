@@ -204,10 +204,19 @@ impl BackgroundCritic {
                 return Ok(Some(PauseReason::Battery));
             }
         }
-        if run_now || !settings.idle.critic {
-            return Ok(None);
+        if !run_now
+            && settings.idle.critic
+            && let Some(reason) = self.deps.idle.waits(settings.idle, started)
+        {
+            return Ok(Some(reason));
         }
-        Ok(self.deps.idle.waits(settings.idle, started))
+        // Once loaded, the model's own memory is not free any more.
+        let needed = match self.deps.critiques.memory_needed()? {
+            Some(needed) if !started => needed,
+            Some(_) => 0,
+            None => return Ok(None),
+        };
+        Ok((!self.deps.idle.has_memory(needed)).then_some(PauseReason::Memory))
     }
 
     fn plan(&self, settings: &CriticSettings) -> Result<Plan, CatalogError> {
@@ -217,6 +226,14 @@ impl BackgroundCritic {
             &self.deps.series,
             settings,
         )
+    }
+
+    /// Stops working for a while: the model leaves memory.
+    fn rest(&self) {
+        let started = std::mem::take(&mut self.state.lock().expect("background lock").started);
+        if started {
+            self.deps.critiques.release_model();
+        }
     }
 
     /// Whether something is left that did not fail.
@@ -239,6 +256,7 @@ impl BackgroundCritic {
             }
         }
         if !settings.enabled || !settings.background {
+            self.rest();
             self.state.lock().expect("background lock").run_now = false;
             if self.set_paused(None) {
                 self.report();
@@ -251,6 +269,7 @@ impl BackgroundCritic {
         if let Some(reason) = reason
             && (!reason.passes() || self.has_work(&plan))
         {
+            self.rest();
             if self.set_paused(Some(reason.clone())) {
                 self.report_plan(&settings, &plan);
             }
@@ -266,11 +285,8 @@ impl BackgroundCritic {
             )
         };
         let Some(pair) = next else {
-            let ran_now = {
-                let mut state = self.state.lock().expect("background lock");
-                state.started = false;
-                std::mem::take(&mut state.run_now)
-            };
+            self.rest();
+            let ran_now = std::mem::take(&mut self.state.lock().expect("background lock").run_now);
             // A decision or a series changed what the rules match.
             if cleared || ran_now || !reported {
                 self.report_plan(&settings, &plan);
@@ -278,6 +294,9 @@ impl BackgroundCritic {
             return Ok(Step::Finished);
         };
         let Pair { photo, style } = pair;
+        if !self.state.lock().expect("background lock").started {
+            self.deps.critiques.make_room();
+        }
         {
             let mut state = self.state.lock().expect("background lock");
             // `stop` came while it planned.

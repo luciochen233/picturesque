@@ -30,6 +30,9 @@ pub const DEFAULT_MODEL: &str = "qwen3-vl:4b";
 /// Longest edge of the image sent: enough for composition and light, and
 /// few image tokens.
 pub const MAX_EDGE: u32 = 768;
+/// What the built-in critic takes besides its model files (3 GB), for the
+/// image, the instructions and its reply: it peaked at 4.4 GB on an M1 Max.
+const CONTEXT_MEMORY: u64 = 1_500_000_000;
 /// How critiques by the built-in critic are labelled and stored.
 pub const BUILTIN_MODEL: &str = "Qwen3-VL 4B (built-in)";
 
@@ -254,6 +257,27 @@ impl CritiqueService {
         if self.background_running.load(Ordering::Acquire) {
             self.critic.interrupt();
         }
+    }
+
+    /// Memory the critic's model takes, in bytes; `None` for a server,
+    /// which takes care of its own.
+    pub fn memory_needed(&self) -> Result<Option<u64>, CatalogError> {
+        Ok(match self.settings()?.backend {
+            CriticEngine::Builtin => self.models.size(CRITIC).map(|size| size + CONTEXT_MEMORY),
+            CriticEngine::Server => None,
+        })
+    }
+
+    /// Lets go of the app's other models before background critiques, so
+    /// that one kind of model is in memory at a time.
+    pub fn make_room(&self) {
+        self.models.release_loaded();
+    }
+
+    /// Gives back the memory of the critic's model when the background
+    /// critic stops for a while.
+    pub fn release_model(&self) {
+        self.critic.release();
     }
 
     /// Critiques a photo in one style for the background critic, unless the

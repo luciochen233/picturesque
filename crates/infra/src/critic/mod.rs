@@ -58,4 +58,8 @@ impl Critic for CriticAdapter {
     fn interrupt(&self) {
         self.helper.interrupt();
     }
+
+    fn release(&self) {
+        self.helper.release();
+    }
 }

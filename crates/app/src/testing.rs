@@ -1629,6 +1629,8 @@ pub struct FakeCritic {
     pub ask_unreachable: std::sync::atomic::AtomicBool,
     /// How often `interrupt` was called.
     pub interrupts: std::sync::atomic::AtomicUsize,
+    /// How often `release` was called.
+    pub releases: std::sync::atomic::AtomicUsize,
 }
 
 /// A question to [`FakeCritic`].
@@ -1696,6 +1698,11 @@ impl crate::ports::critic::Critic for FakeCritic {
 
     fn interrupt(&self) {
         self.interrupts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn release(&self) {
+        self.releases
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 }

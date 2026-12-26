@@ -3,7 +3,8 @@
 //!
 //! The helper is started on the first critique and kept while critiques
 //! follow each other, so the model stays loaded; after [`IDLE`] without one
-//! it is stopped and its memory returned. If it dies (llama.cpp aborts on
+//! it is stopped and its memory returned; the background critic returns it as
+//! soon as it pauses ([`HelperCritic::release`]). If it dies (llama.cpp aborts on
 //! some errors), that critique fails and the next one starts a new helper.
 //!
 //! Background critiques may run it at low priority. A process cannot raise
@@ -57,6 +58,8 @@ struct Running {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     last_used: Instant,
+    /// When the user last asked it something, not the background critic.
+    asked_by_user: Option<Instant>,
     low_priority: bool,
 }
 
@@ -185,6 +188,20 @@ impl HelperCritic {
         }
     }
 
+    /// Stops the helper after background critiques, unless it works or the
+    /// user asked it something within the idle time: more may follow.
+    pub fn release(&self) {
+        let Ok(mut state) = self.state.try_lock() else {
+            return;
+        };
+        if state.running.as_ref().is_some_and(|r| {
+            r.asked_by_user
+                .is_none_or(|asked| asked.elapsed() >= self.idle)
+        }) {
+            state.running = None;
+        }
+    }
+
     /// Asks the helper; `request.max_tokens` and `threads` are set here.
     /// `background` critiques may be interrupted.
     pub fn ask(
@@ -245,6 +262,9 @@ impl HelperCritic {
         match reply {
             Ok(reply) => {
                 running.last_used = Instant::now();
+                if background.is_none() {
+                    running.asked_by_user = Some(running.last_used);
+                }
                 match reply {
                     HelperReply::Done { text, .. } => Ok(text),
                     HelperReply::Failed { message } => Err(CriticError::Server(message)),
@@ -279,6 +299,7 @@ impl HelperCritic {
             stdin,
             stdout,
             last_used: Instant::now(),
+            asked_by_user: None,
             low_priority,
         })
     }

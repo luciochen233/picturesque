@@ -299,8 +299,8 @@ the score; the potential does for RAW originals, with a small weight
 
 The built-in critic runs in a helper process that starts with the first
 critique, keeps the model loaded while you keep asking, and stops after
-five idle minutes, returning its memory (about 5 GB on the CPU). It uses
-the GPU through Vulkan (Linux) or Metal (macOS) when there is one, unless
+five idle minutes, returning its memory (about 5 GB on the CPU). After
+background critiques it stops at once. It uses the GPU through Vulkan (Linux) or Metal (macOS) when there is one, unless
 **AI acceleration** is *CPU only*; on Windows it uses the CPU. On a Ryzen
 7 PRO 7840HS a critique takes about 16 s on its Radeon 780M; the time on
 the CPU has not been measured. On an M1 Max it takes 9 to 15 s, and about 5 s
