@@ -101,8 +101,7 @@ Working in the tray
 Picturesque puts an icon in the system tray. Its menu has a status line
 that names what the app is doing (for example *Importing 120 of 900*,
 *Analyzing 4 of 10*, *Exporting*, *Downloading a model*) or waits for,
-**Show
-Picturesque** and **Quit**; the tooltip shows the same line and a left
+**Show Picturesque Plus** and **Quit**; the tooltip shows the same line and a left
 click brings the window back.
 
 When you close the window while work is left, the app carries on in the

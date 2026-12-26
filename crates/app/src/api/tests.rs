@@ -85,6 +85,7 @@ fn get_settings_returns_defaults() {
     assert_eq!(
         result,
         json!({
+            "language": "en",
             "library_root": null,
             "path_template": crate::settings::DEFAULT_PATH_TEMPLATE,
             "sidecar_naming": "file_extension",

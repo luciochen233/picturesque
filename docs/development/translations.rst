@@ -127,14 +127,23 @@ Adding a language
 #. Create ``ui/src/lib/i18n/messages/<code>.ts`` exporting a ``Catalog``.
 #. Create ``ui/src/lib/i18n/backend/<code>.ts`` exporting a
    ``BackendCatalog`` (optional).
-#. Register them in ``LANGUAGES`` in ``languages.ts`` with the language's own
+#. Create ``crates/app/src/language/<code>.rs`` with what the backend writes
+   itself: the language's name, the terms and tone the critic should use when
+   it translates, and the tray's lines. List it in ``LANGUAGES`` in
+   ``crates/app/src/language.rs``. Start from a copy of ``zh_hans.rs``; the
+   compiler names what is missing.
+#. Register the first two in ``LANGUAGES`` in ``languages.ts`` with the
+   language's own
    name, for example ``"Українська"``. The code is a BCP 47 code; add the
    script where a language has several (``zh-Hans``). A system set to
    ``zh-CN`` or ``zh-SG`` finds it, one set to ``zh-TW`` does not.
 #. Translate any subset of the texts; missing ones fall back to English.
    Once a language is complete, add it to ``COMPLETE`` in
    ``languages.test.ts``, and the tests keep it so.
-#. Run ``npm run check -w ui`` and ``npm test -w ui``.
+#. Run ``npm run check -w ui``, ``npm test -w ui`` and ``cargo test -p
+   picturesque-app``.
+#. Read a dozen critiques in the language, and add the terms the model gets
+   wrong to ``critiques`` in that file.
 #. Open a pull request.
 
 The project does not accept a Russian translation.

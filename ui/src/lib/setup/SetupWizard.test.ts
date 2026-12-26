@@ -4,6 +4,7 @@ import type { ImportSource, Settings } from "../api";
 import SetupWizard from "./SetupWizard.svelte";
 
 const SETTINGS: Settings = {
+  language: "en",
   library_root: null,
   path_template: "{year}/{date}/{name}.{ext}",
   sidecar_naming: "file_extension",

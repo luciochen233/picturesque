@@ -77,6 +77,9 @@ pub fn run() {
                 picturesque_app::models::catalog(),
             );
             let host = Host::start(Arc::new(sessions), catalog)?;
+            if let Some(tray) = app.try_state::<Arc<Tray>>() {
+                tray.speak(&host.api().language()?);
+            }
             app.manage(Arc::new(host));
             Ok(())
         })

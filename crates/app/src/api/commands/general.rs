@@ -1,6 +1,7 @@
 //! Settings, path templates, and app-wide status.
 
 use super::super::*;
+use crate::ports::events::AppEvent;
 
 /// The commands this module handles.
 pub(in crate::api) const COMMANDS: &[&str] = &[
@@ -35,8 +36,11 @@ impl Api {
                     || update.auto_pick.is_some()
                     || update.taste.is_some()
                     || update.critic.is_some();
-                let critic_changed =
-                    update.critic.is_some() || update.ai.is_some() || update.idle.is_some();
+                let critic_changed = update.critic.is_some()
+                    || update.ai.is_some()
+                    || update.idle.is_some()
+                    || update.language.is_some();
+                let language_changed = update.language.is_some();
                 let idle_changed = update.idle.is_some();
                 let deletes_now =
                     update.delete_after_import == Some(DeleteAfterImport::Immediately);
@@ -49,6 +53,11 @@ impl Api {
                 }
                 if critic_changed {
                     self.background_critic.wake();
+                }
+                if language_changed {
+                    self.events.emit(&AppEvent::LanguageChanged {
+                        language: settings.language.clone(),
+                    });
                 }
                 if idle_changed {
                     self.analysis.look_again();

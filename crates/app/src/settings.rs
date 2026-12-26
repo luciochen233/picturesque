@@ -27,6 +27,9 @@ pub const DEFAULT_PATH_TEMPLATE: &str = picturesque_core::template::PRESETS[0].t
 #[serde(default)]
 #[ts(export)]
 pub struct Settings {
+    /// The interface's language, by BCP 47 code: the interface tells it, for
+    /// the critiques and the tray.
+    pub language: String,
     /// Root folder of the Clean library; unset until the user chooses one.
     #[ts(type = "string | null")]
     pub library_root: Option<PathBuf>,
@@ -73,6 +76,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: "en".to_owned(),
             library_root: None,
             path_template: DEFAULT_PATH_TEMPLATE.to_owned(),
             sidecar_naming: SidecarNaming::default(),
@@ -100,6 +104,8 @@ impl Default for Settings {
 #[serde(default, deny_unknown_fields)]
 #[ts(export)]
 pub struct SettingsUpdate {
+    #[ts(optional)]
+    pub language: Option<String>,
     #[ts(type = "string | null", optional)]
     pub library_root: Option<PathBuf>,
     #[ts(optional)]
@@ -172,6 +178,18 @@ impl fmt::Debug for SettingsService {
     }
 }
 
+/// A BCP 47 code, whether or not the backend knows the language.
+fn valid_language(code: String) -> Result<String, SettingsError> {
+    let part = |p: &str| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric());
+    if code.len() <= 35 && code.split('-').all(part) {
+        Ok(code)
+    } else {
+        Err(SettingsError::Invalid(format!(
+            "`{code}` is not a language code."
+        )))
+    }
+}
+
 impl SettingsService {
     pub fn new(
         store: Arc<dyn SettingsStore>,
@@ -189,6 +207,9 @@ impl SettingsService {
     /// Nothing is saved if any field is invalid.
     pub fn update(&self, update: SettingsUpdate) -> Result<Settings, SettingsError> {
         let mut settings = self.store.load_settings()?;
+        if let Some(language) = update.language {
+            settings.language = valid_language(language)?;
+        }
         if let Some(root) = update.library_root {
             // Photo paths are relative to the library folder: pointing it
             // elsewhere would break every photo already in the catalog.

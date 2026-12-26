@@ -11,8 +11,10 @@ Language
 
 The interface is available in English and Simplified Chinese (简体中文). It
 follows the system language and can be chosen in Settings, under
-**Language**, which applies at once. The choice is stored on
-this computer only, not in the settings file.
+**Language**, which applies at once. The choice is stored on this computer
+only, not in the settings file; the settings know the language in use
+(``language``, a BCP 47 code such as ``en`` or ``zh-Hans``), because
+the tray is written in it.
 
 .. _reference-settings-library-root:
 

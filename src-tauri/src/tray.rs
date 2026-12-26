@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use picturesque_app::language::{Language, language};
 use picturesque_app::ports::events::AppEvent;
 use picturesque_app::work::WorkTracker;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -37,6 +38,9 @@ struct Place {
 pub struct Tray {
     work: Arc<WorkTracker>,
     status: MenuItem<tauri::Wry>,
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+    language: Mutex<&'static Language>,
     icon: tauri::tray::TrayIcon,
     closed_at: Mutex<Option<Place>>,
     /// The window was closed while work was left.
@@ -46,8 +50,10 @@ pub struct Tray {
 impl Tray {
     pub fn create(app: &AppHandle, work: Arc<WorkTracker>) -> tauri::Result<Self> {
         let status = MenuItem::with_id(app, "status", IDLE, false, None::<&str>)?;
-        let show = MenuItem::with_id(app, "show", "Show Picturesque Plus", true, None::<&str>)?;
-        let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+        // Until the settings are read.
+        let language = language("en");
+        let show = MenuItem::with_id(app, "show", language.tray.show, true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", language.tray.quit, true, None::<&str>)?;
         let menu = Menu::with_items(
             app,
             &[&status, &PredefinedMenuItem::separator(app)?, &show, &quit],
@@ -77,6 +83,9 @@ impl Tray {
         Ok(Self {
             work,
             status,
+            show,
+            quit,
+            language: Mutex::new(language),
             icon: builder.build(app)?,
             closed_at: Mutex::new(None),
             stay: AtomicBool::new(false),
@@ -86,7 +95,25 @@ impl Tray {
     /// Updates the status line after an event.
     pub fn observe(&self, event: &AppEvent) {
         self.work.observe(event);
-        let line = self.work.summary().or_else(|| self.work.waiting());
+        if let AppEvent::LanguageChanged { language } = event {
+            self.speak(language);
+        } else {
+            self.say_work();
+        }
+    }
+
+    /// Changes the language of the menu.
+    pub fn speak(&self, code: &str) {
+        let texts = language(code);
+        *self.language.lock().expect("language lock") = texts;
+        let _ = self.show.set_text(texts.tray.show);
+        let _ = self.quit.set_text(texts.tray.quit);
+        self.say_work();
+    }
+
+    fn say_work(&self) {
+        let texts = *self.language.lock().expect("language lock");
+        let line = self.work.left().map(|work| (texts.tray.work)(&work));
         let text = line.as_deref().unwrap_or(IDLE);
         let _ = self.status.set_text(text);
         let _ = self.icon.set_tooltip(Some(text));
@@ -139,7 +166,7 @@ fn rebuild(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { .. } = event
         && let Some(tray) = window.app_handle().try_state::<Arc<Tray>>()
-        && tray.work.left()
+        && tray.work.left().is_some()
     {
         let place = || {
             Ok::<_, tauri::Error>(Place {
@@ -175,7 +202,7 @@ fn quit_when_done(app: AppHandle, tray: Arc<Tray>) {
             if app.get_webview_window(MAIN).is_some() {
                 return;
             }
-            if tray.work.left() {
+            if tray.work.left().is_some() {
                 done_since = None;
             } else if done_since.get_or_insert_with(Instant::now).elapsed() >= QUIT_AFTER {
                 app.exit(0);

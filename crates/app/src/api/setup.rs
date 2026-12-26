@@ -158,6 +158,7 @@ impl Api {
             },
         ));
         Ok(Self {
+            events,
             critic,
             background_critic,
             idle,

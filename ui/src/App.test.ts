@@ -8,10 +8,12 @@ import {
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.svelte";
+import { i18n } from "./lib/i18n";
 
 const appInfo = vi.fn();
 const pipelineStatus = vi.fn();
 const queryPhotos = vi.fn();
+const updateSettings = vi.fn();
 vi.mock("./lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/api")>();
   return {
@@ -19,6 +21,7 @@ vi.mock("./lib/api", async (importOriginal) => {
     appInfo: () => appInfo(),
     getSettings: () =>
       Promise.resolve({
+        language: "en",
         library_root: null,
         path_template: "{name}.{ext}",
         sidecar_naming: "file_extension",
@@ -56,6 +59,7 @@ vi.mock("./lib/api", async (importOriginal) => {
         delete_after_import: "never",
         pair_view: "image",
       }),
+    updateSettings: (update: unknown) => updateSettings(update),
     listModels: () => Promise.resolve([]),
     aiStatus: () =>
       Promise.resolve({
@@ -251,6 +255,26 @@ describe("App", () => {
         limit: 1,
       }),
     );
+  });
+
+  it("tells the backend its language, for critiques and the tray", async () => {
+    appInfo.mockResolvedValue({ name: "Picturesque", version: "0.1.0" });
+    updateSettings.mockReturnValue(new Promise(() => {}));
+    render(App);
+    // The backend knows English already.
+    await screen.findByText("Picturesque");
+    expect(updateSettings).not.toHaveBeenCalled();
+    try {
+      i18n.choose("zh-Hans");
+      await waitFor(() =>
+        expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
+          language: "zh-Hans",
+        }),
+      );
+      expect(document.documentElement.lang).toBe("zh-Hans");
+    } finally {
+      i18n.choose(null);
+    }
   });
 
   it("opens Help with ? or the header button", async () => {

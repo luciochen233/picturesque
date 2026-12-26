@@ -1,6 +1,6 @@
 //! What the app is working on right now, for the tray icon.
 //!
-//! Folds the progress events into one line ("Importing 120 of 900") and
+//! Folds the progress events into what runs (importing 120 of 900) and
 //! whether work is left. The shell decides what to do with them: stay in the
 //! tray without a window while work is left, show the line there.
 
@@ -46,31 +46,65 @@ impl WorkTracker {
             AppEvent::ModelProgress(m) => latest.model(m),
             AppEvent::SeriesChanged(_)
             | AppEvent::ProjectsChanged(_)
+            | AppEvent::LanguageChanged { .. }
             | AppEvent::SidecarProgress(_) => {}
         }
     }
 
-    /// One line about the most important running job, or `None` when
-    /// nothing runs. Jobs that wait for a reason (paused) do not count.
-    pub fn summary(&self) -> Option<String> {
-        self.0.lock().expect("work lock").summary()
+    /// The most important running job, or `None` when nothing runs. Jobs
+    /// that wait for a reason (paused) do not count.
+    pub fn running(&self) -> Option<Work> {
+        self.0.lock().expect("work lock").running()
     }
 
-    pub fn busy(&self) -> bool {
-        self.summary().is_some()
-    }
-
-    /// One line about work that waits for something that passes by itself
-    /// (an idle computer, for example), or `None`.
-    pub fn waiting(&self) -> Option<String> {
+    /// Work that waits for something that passes by itself (an idle
+    /// computer, for example), or `None`.
+    pub fn waiting(&self) -> Option<Work> {
         self.0.lock().expect("work lock").waiting()
     }
 
-    /// Whether the app has something left to do without the user: running
-    /// work, and work that will start by itself.
-    pub fn left(&self) -> bool {
-        self.busy() || self.waiting().is_some()
+    /// What there is left to do without the user: running work, else work
+    /// that will start by itself.
+    pub fn left(&self) -> Option<Work> {
+        let latest = self.0.lock().expect("work lock");
+        latest.running().or_else(|| latest.waiting())
     }
+}
+
+/// What the app does or waits for; worded by [`crate::language::Tray`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Work {
+    Importing {
+        done: usize,
+        total: usize,
+    },
+    Scanning,
+    DeletingOriginals {
+        done: usize,
+        total: usize,
+    },
+    DeletingRejects {
+        done: usize,
+        total: usize,
+    },
+    Exporting {
+        done: usize,
+        total: usize,
+    },
+    Downloading {
+        name: String,
+    },
+    Analyzing {
+        done: usize,
+        total: usize,
+    },
+    Critiquing {
+        done: usize,
+        total: usize,
+    },
+    /// Without a reason: about to start, or between two photos.
+    AnalysisWaits(Option<PauseReason>),
+    CritiquesWait(Option<PauseReason>),
 }
 
 impl Latest {
@@ -81,75 +115,88 @@ impl Latest {
         }
     }
 
-    fn waiting(&self) -> Option<String> {
-        // `None` too: about to start, or between two photos.
+    fn waiting(&self) -> Option<Work> {
         let starts = |paused: &Option<PauseReason>| paused.as_ref().is_none_or(PauseReason::passes);
-        let because = |paused: &Option<PauseReason>| {
-            paused.as_ref().map_or(String::new(), |p| format!(": {p}"))
-        };
         if let Some(a) = &self.analysis
             && a.analyzed < a.total
             && starts(&a.paused)
         {
-            return Some(format!("Analysis waits{}", because(&a.paused)));
+            return Some(Work::AnalysisWaits(a.paused.clone()));
         }
         if let Some(c) = &self.critique
             && c.enabled
             && c.missing + c.stale > c.failed
             && starts(&c.paused)
         {
-            return Some(format!("Critiques wait{}", because(&c.paused)));
+            return Some(Work::CritiquesWait(c.paused.clone()));
         }
         None
     }
 
-    fn summary(&self) -> Option<String> {
+    fn running(&self) -> Option<Work> {
         // Import first: it is what the user waits for.
         if let Some(p) = &self.pipeline
             && p.paused.is_none()
             && (p.queued > 0 || p.active.is_some())
         {
             let done = p.imported + p.duplicates + p.failed;
-            return Some(format!("Importing {done} of {}", done + p.queued));
+            return Some(Work::Importing {
+                done,
+                total: done + p.queued,
+            });
         }
         if let Some(p) = &self.pipeline
             && p.paused.is_none()
             && p.scanning
         {
-            return Some("Scanning import folders".into());
+            return Some(Work::Scanning);
         }
         if let Some(o) = &self.originals
             && o.state == OriginalsState::Running
         {
-            return Some(format!("Deleting originals: {} of {}", o.done, o.total));
+            return Some(Work::DeletingOriginals {
+                done: o.done,
+                total: o.total,
+            });
         }
         if let Some(r) = &self.reject_delete
             && r.state == RejectDeleteState::Running
         {
-            return Some(format!("Deleting rejects: {} of {}", r.done, r.total));
+            return Some(Work::DeletingRejects {
+                done: r.done,
+                total: r.total,
+            });
         }
         if let Some(e) = &self.export
             && e.state == ExportState::Running
         {
-            return Some(format!("Exporting {} of {}", e.done, e.total));
+            return Some(Work::Exporting {
+                done: e.done,
+                total: e.total,
+            });
         }
         if let Some((_, name)) = self.downloads.first() {
-            return Some(format!("Downloading {name}"));
+            return Some(Work::Downloading { name: name.clone() });
         }
         if let Some(a) = &self.analysis
             && a.running
             && a.paused.is_none()
             && a.analyzed < a.total
         {
-            return Some(format!("Analyzing {} of {}", a.analyzed, a.total));
+            return Some(Work::Analyzing {
+                done: a.analyzed,
+                total: a.total,
+            });
         }
         if let Some(c) = &self.critique
             && c.enabled
             && c.running
             && c.paused.is_none()
         {
-            let done = c.critiqued;
-            return Some(format!("Writing critiques: {done} of {}", c.total));
+            return Some(Work::Critiquing {
+                done: c.critiqued,
+                total: c.total,
+            });
         }
         None
     }
@@ -160,6 +207,11 @@ mod tests {
     use super::*;
     use crate::pipeline::ActiveJob;
     use crate::ports::pipeline::JobStage;
+
+    /// In English.
+    fn said(work: Option<Work>) -> Option<String> {
+        work.map(|w| (crate::language::language("en").tray.work)(&w))
+    }
 
     fn pipeline(queued: usize, imported: usize) -> PipelineStatus {
         PipelineStatus {
@@ -210,8 +262,8 @@ mod tests {
     #[test]
     fn nothing_runs_before_any_event() {
         let t = WorkTracker::default();
-        assert_eq!(t.summary(), None);
-        assert!(!t.busy());
+        assert_eq!(t.running(), None);
+        assert!(t.running().is_none());
     }
 
     #[test]
@@ -250,8 +302,8 @@ mod tests {
         ];
         for (event, line) in cases {
             let t = seen(&[event]);
-            assert_eq!(t.summary().as_deref(), Some(line));
-            assert!(t.busy());
+            assert_eq!(said(t.running()).as_deref(), Some(line));
+            assert!(t.running().is_some());
         }
     }
 
@@ -261,22 +313,30 @@ mod tests {
             AppEvent::PipelineProgress(pipeline(2, 0)),
             AppEvent::AnalysisProgress(analysis(true, 1, 3)),
         ]);
-        assert!(t.busy());
+        assert!(t.running().is_some());
         t.observe(&AppEvent::PipelineProgress(pipeline(0, 2)));
-        assert_eq!(t.summary().as_deref(), Some("Analyzing 1 of 3"));
+        assert_eq!(said(t.running()).as_deref(), Some("Analyzing 1 of 3"));
         t.observe(&AppEvent::AnalysisProgress(analysis(false, 3, 3)));
-        assert!(!t.busy());
+        assert!(t.running().is_none());
     }
 
     #[test]
     fn a_job_that_waits_for_a_reason_is_not_work() {
         let mut paused = pipeline(5, 0);
         paused.paused = Some("library folder missing".into());
-        assert!(!seen(&[AppEvent::PipelineProgress(paused)]).busy());
+        assert!(
+            seen(&[AppEvent::PipelineProgress(paused)])
+                .running()
+                .is_none()
+        );
 
         let mut waiting = analysis(true, 1, 3);
         waiting.paused = Some(PauseReason::Battery);
-        assert!(!seen(&[AppEvent::AnalysisProgress(waiting)]).busy());
+        assert!(
+            seen(&[AppEvent::AnalysisProgress(waiting)])
+                .running()
+                .is_none()
+        );
     }
 
     #[test]
@@ -290,29 +350,37 @@ mod tests {
             seen(&[AppEvent::BackgroundCritiqueProgress(status)])
         };
         let t = paused(idle.clone(), 1);
-        assert!(t.left() && !t.busy());
+        assert!(t.left().is_some() && t.running().is_none());
         assert_eq!(
-            t.waiting().as_deref(),
+            said(t.waiting()).as_deref(),
             Some("Critiques wait: nobody must use the computer for 15 minutes")
         );
         // Between two critiques.
-        assert!(paused(None, 1).left());
+        assert!(paused(None, 1).left().is_some());
         // All written.
-        assert!(!paused(None, 3).left());
+        assert!(paused(None, 3).left().is_none());
         // Nothing happens before the user does something.
-        assert!(!paused(Some(PauseReason::Battery), 1).left());
-        assert!(!paused(Some(PauseReason::problem("no model")), 1).left());
+        assert!(paused(Some(PauseReason::Battery), 1).left().is_none());
+        assert!(
+            paused(Some(PauseReason::problem("no model")), 1)
+                .left()
+                .is_none()
+        );
 
         // What failed is not tried again.
         let failed = BackgroundCritiqueStatus {
             failed: 2,
             ..critique(false, 1, 3)
         };
-        assert!(!seen(&[AppEvent::BackgroundCritiqueProgress(failed)]).left());
+        assert!(
+            seen(&[AppEvent::BackgroundCritiqueProgress(failed)])
+                .left()
+                .is_none()
+        );
 
         let mut waits = analysis(false, 1, 3);
         waits.paused = idle;
-        assert!(seen(&[AppEvent::AnalysisProgress(waits)]).left());
+        assert!(seen(&[AppEvent::AnalysisProgress(waits)]).left().is_some());
     }
 
     #[test]
@@ -324,7 +392,7 @@ mod tests {
             stage: JobStage::Copying,
         });
         let t = seen(&[AppEvent::PipelineProgress(p)]);
-        assert_eq!(t.summary().as_deref(), Some("Importing 4 of 4"));
+        assert_eq!(said(t.running()).as_deref(), Some("Importing 4 of 4"));
     }
 
     #[test]
@@ -333,6 +401,6 @@ mod tests {
             AppEvent::AnalysisProgress(analysis(true, 1, 3)),
             AppEvent::PipelineProgress(pipeline(1, 1)),
         ]);
-        assert_eq!(t.summary().as_deref(), Some("Importing 1 of 2"));
+        assert_eq!(said(t.running()).as_deref(), Some("Importing 1 of 2"));
     }
 }

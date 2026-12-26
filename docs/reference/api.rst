@@ -837,6 +837,10 @@ events from ``GET /api/events``.
    ``{ "series": 12, "photos": 57 }``: series membership changed (after
    analysis, an import, an edit or a settings change).
 
+``language_changed``
+   ``{ "language": "zh-Hans" }``: the interface speaks another language now
+   (``update_settings`` with ``language``). For the tray.
+
 ``projects_changed``
    ``{ "projects": 5 }``: projects were suggested again and some changed
    (photos joined or left, or a suggestion came or went); ``projects`` is

@@ -29,6 +29,10 @@ pub enum AppEvent {
     RejectDeleteProgress(RejectDeleteStatus),
     PipelineProgress(PipelineStatus),
     SidecarProgress(SidecarStatus),
+    /// The interface speaks another language (`settings.language`).
+    LanguageChanged {
+        language: String,
+    },
     BackgroundCritiqueProgress(crate::critic::background::BackgroundCritiqueStatus),
 }
 

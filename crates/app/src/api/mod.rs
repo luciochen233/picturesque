@@ -152,6 +152,7 @@ impl Analyzed {
 /// cases can do file and database I/O directly.
 pub struct Api {
     settings: SettingsService,
+    events: Arc<dyn EventSink>,
     thumbnails: Arc<ThumbnailService>,
     catalog: Arc<dyn PhotoCatalog>,
     sidecars: Arc<SidecarService>,
@@ -437,6 +438,11 @@ impl Api {
                 format!("There is no photo {photo_id}."),
             )),
         }
+    }
+
+    /// The interface's language (`settings.language`).
+    pub fn language(&self) -> Result<String, crate::settings::SettingsError> {
+        Ok(self.settings.get()?.language)
     }
 
     /// Runs `command` with JSON `args` and returns its JSON result.

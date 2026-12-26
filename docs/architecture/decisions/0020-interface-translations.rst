@@ -65,6 +65,11 @@ the Rust backend stood out in English.
   filled in. What is not found stays English.
 - A test compares the listed texts with the Rust sources, so a text that
   changes in Rust does not lose its translation unnoticed.
+- The backend writes two things in another language itself, because the
+  interface cannot translate them: critiques, and the tray, which is there
+  without a window. Their texts are in ``crates/app/src/language/``, one file
+  per language; a test fails when the interface has a language that the
+  backend lacks.
 - Where a language is written in more than one script, its code names the
   script, and the system's language only matches the same script.
 
@@ -80,7 +85,9 @@ Alternatives considered
   ICU message parsing, or an extra build step (Paraglide needs a compiler
   step).
 - **Storing the language in the backend settings.** Changes the command
-  API for no benefit, since only the UI uses it.
+  API for no benefit, since only the UI uses it. (Later the critic and the
+  tray came to need it: the interface tells the backend its language as
+  ``settings.language``. The choice itself stays in ``localStorage``.)
 - **gettext/PO files.** Needs extra tooling and gives less type safety.
 
 Consequences

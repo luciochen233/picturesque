@@ -4,6 +4,7 @@ import type { Settings, SettingsUpdate } from "../api";
 import SettingsPanel from "./SettingsPanel.svelte";
 
 const SETTINGS: Settings = {
+  language: "en",
   library_root: "/photos",
   path_template: "{name}.{ext}",
   sidecar_naming: "file_extension",

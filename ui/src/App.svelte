@@ -141,6 +141,16 @@
     document.documentElement.lang = i18n.language;
   });
 
+  // Critiques and the tray are in the language of the interface.
+  $effect(() => {
+    const language = i18n.language;
+    if (settings === null || settings.language === language) return;
+    api
+      .updateSettings({ language })
+      .then((saved) => (settings = saved))
+      .catch(() => {});
+  });
+
   // The background critic yields while the user works.
   $effect(() => trackActivity(() => api.reportActivity()));
 

@@ -20,6 +20,11 @@ import type { TasteSettings } from "./TasteSettings";
  */
 export type Settings = { 
 /**
+ * The interface's language, by BCP 47 code: the interface tells it, for
+ * the critiques and the tray.
+ */
+language: string, 
+/**
  * Root folder of the Clean library; unset until the user chooses one.
  */
 library_root: string | null, 

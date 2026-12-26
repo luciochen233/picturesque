@@ -9,6 +9,7 @@ import {
 import { SettingsForm } from "./settings-form.svelte";
 
 const SAVED: Settings = {
+  language: "en",
   library_root: "/photos",
   path_template: "{year}/{date}/{name}.{ext}",
   sidecar_naming: "file_extension",

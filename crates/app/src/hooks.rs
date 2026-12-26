@@ -80,6 +80,7 @@ impl EventSink for EventHooks {
                 }
             }
             AppEvent::ProjectsChanged(_)
+            | AppEvent::LanguageChanged { .. }
             | AppEvent::ModelProgress(_)
             | AppEvent::ExportProgress(_)
             | AppEvent::OriginalsProgress(_)
