@@ -601,6 +601,7 @@ export const en = {
   "library.clear": "Clear folder…",
   "library.aiUnavailable": "AI analysis unavailable",
   "library.needsModels": "AI analysis needs models",
+  "library.needsModel": "AI model needed for {what}",
   "library.history": "History",
   "library.undoTitle": "Undo (Ctrl+Z)",
   "library.undo": "Undo",

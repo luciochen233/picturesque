@@ -488,9 +488,12 @@ computes image embeddings (:ref:`features-ai-embeddings`).
 AI analysis (aesthetic scores and similar photos, faces and closed eyes)
 needs its models, which are not bundled with the app
 (:ref:`features-ai-models`). Until they are downloaded, photos get only
-the other analyses, and the toolbar shows **AI analysis needs models**:
+the other analyses, and the toolbar shows **AI analysis needs models**, or
+which analysis needs one when only one is missing:
 click it to open Settings, where **AI models** downloads them. Photos are
-then analyzed with the new models automatically.
+then analyzed with the new models automatically. The toolbar does not ask for
+models that nothing uses with your settings: the pose model matters only to
+series by a fixed pause, with **Find people and poses** on.
 
 .. _features-library-progress:
 

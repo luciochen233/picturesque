@@ -20,6 +20,13 @@
   }
 
   let { sidecars, analysis, series, culling, onsettings }: Props = $props();
+
+  const neededModels = $derived.by(() => {
+    const [what, ...more] = analysis.status?.waiting_for_models ?? [];
+    return what !== undefined && more.length === 0
+      ? t("library.needsModel", { what })
+      : t("library.needsModels");
+  });
 </script>
 
 <!-- Status and history stay together at the right, even when the bar wraps. -->
@@ -60,7 +67,7 @@
       title={waitingNote(analysis.status.waiting_for_models)}
       data-testid="analysis-needs-models"
       ><Icon name="exclamation-triangle" />
-      {t("library.needsModels")}</button
+      {neededModels}</button
     >
   {/if}
   {#if series.error}

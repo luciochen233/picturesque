@@ -139,7 +139,11 @@ test("says AI analysis needs models while they are not downloaded", async ({
 
   await page.goto("/");
   const note = page.getByTestId("analysis-needs-models");
-  await expect(note).toHaveText("AI analysis needs models");
+  await expect(note).toHaveText(
+    waiting.length === 1
+      ? "AI model needed for faces and closed eyes"
+      : "AI analysis needs models",
+  );
   await expect(note).toHaveAttribute("title", /faces and closed eyes/);
   await note.click();
   const settings = page.getByRole("region", { name: "Settings" });

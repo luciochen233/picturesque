@@ -578,7 +578,8 @@ Commands
    photos, whether workers are busy, why analysis waits (a full disk), if
    it does (:doc:`/architecture/decisions/0011-resumable-background-analysis`),
    what is not analyzed until its AI model is downloaded (empty with every
-   model downloaded), and why AI analysis cannot run on this computer at
+   model downloaded; analyses nothing uses with the current settings are left
+   out), and why AI analysis cannot run on this computer at
    all, if so (a processor without AVX2,
    :doc:`/architecture/decisions/0015-onnx-runtime-loaded-at-first-use`).
 

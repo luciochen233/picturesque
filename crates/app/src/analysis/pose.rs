@@ -19,6 +19,7 @@ use crate::models::{LoadedModel, ModelService, POSE, POSE_FILE};
 use crate::ports::catalog::AnalyzerId;
 use crate::ports::inference::{InferenceEngine, Tensor};
 use crate::ports::settings::SettingsStore;
+use crate::settings::SeriesGrouping;
 
 /// The main person of a photo, as stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,6 +107,13 @@ impl Analyzer for PoseAnalyzer {
 
     fn unavailable(&self) -> Option<String> {
         self.model.unavailable()
+    }
+
+    /// Smart series do not look at poses.
+    fn wanted(&self) -> bool {
+        self.settings
+            .load_settings()
+            .is_ok_and(|s| s.ai.pose && s.series.grouping == SeriesGrouping::Pause)
     }
 
     fn purpose(&self) -> &'static str {
@@ -307,5 +315,19 @@ mod tests {
             ..Default::default()
         });
         assert!(!analyzer.ready());
+    }
+
+    #[test]
+    fn its_model_is_wanted_only_by_series_that_look_at_poses() {
+        let settings = Arc::new(MemorySettings::default());
+        let (analyzer, _) = analyzer(Arc::clone(&settings));
+        assert!(!analyzer.wanted(), "smart series do not");
+        for (pose, wanted) in [(true, true), (false, false)] {
+            let mut by_pause = Settings::default();
+            by_pause.series.grouping = SeriesGrouping::Pause;
+            by_pause.ai.pose = pose;
+            *settings.0.lock().unwrap() = Some(by_pause);
+            assert_eq!(analyzer.wanted(), wanted);
+        }
     }
 }

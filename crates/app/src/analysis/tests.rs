@@ -317,8 +317,7 @@ fn api_reports_status_and_accepts_priorities() {
             "analyzed": 0, "total": 2, "running": false, "paused": null,
             "waiting_for_models": [
                 "AI scores and similar photos",
-                "faces and closed eyes",
-                "people and poses"
+                "faces and closed eyes"
             ],
             "ai_unavailable": null,
         })
@@ -332,8 +331,7 @@ fn api_reports_status_and_accepts_priorities() {
             "analyzed": 2, "total": 2, "running": false, "paused": null,
             "waiting_for_models": [
                 "AI scores and similar photos",
-                "faces and closed eyes",
-                "people and poses"
+                "faces and closed eyes"
             ],
             "ai_unavailable": null,
         })
@@ -537,8 +535,7 @@ fn reanalyzing_says_which_analyses_wait_for_models() {
             "photos": 1,
             "waiting_for_models": [
                 "AI scores and similar photos",
-                "faces and closed eyes",
-                "people and poses"
+                "faces and closed eyes"
             ],
         })
     );

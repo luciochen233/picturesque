@@ -59,6 +59,12 @@ pub trait Analyzer: Send + Sync {
         true
     }
 
+    /// Whether something uses what the analyzer adds, with the current
+    /// settings. Otherwise the user is not asked to download its model.
+    fn wanted(&self) -> bool {
+        true
+    }
+
     /// What the analyzer adds, to tell users what waits for a model.
     fn purpose(&self) -> &'static str {
         self.id().name
@@ -198,11 +204,11 @@ impl AnalysisService {
         self.active().iter().map(|a| a.id()).collect()
     }
 
-    /// What the analyzers that wait for their model add.
+    /// What the analyzers that wait for their model add, if it is wanted.
     pub fn waiting_for_models(&self) -> Vec<String> {
         self.analyzers
             .iter()
-            .filter(|a| !a.ready() && a.unavailable().is_none())
+            .filter(|a| !a.ready() && a.wanted() && a.unavailable().is_none())
             .map(|a| a.purpose().to_owned())
             .collect()
     }
