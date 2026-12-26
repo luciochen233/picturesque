@@ -23,13 +23,12 @@
 
 <span class="badges">
   {#if photo.flag === "pick"}<span class="badge pick" title={t("tile.pick")}
-      ><Icon name="check" /></span
+      ><Icon name="flag" /></span
     >{/if}
   {#if photo.keeper && photo.flag === "unflagged"}<span
       class="badge auto"
       title={t("tile.autoTitle")}
-      data-testid="tile-auto-picked"
-      ><Icon name="check" /> {t("tile.auto")}</span
+      data-testid="tile-auto-picked"><Icon name="flag" /> {t("tile.auto")}</span
     >{/if}
   {#if photo.suggested_reject && photo.flag === "unflagged"}<span
       class="badge suggest"

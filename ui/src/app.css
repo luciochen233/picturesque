@@ -14,6 +14,8 @@
   /* Tile rings: picks, and photos the app suggests keeping. */
   --pick: #2f9a52;
   --auto-pick: #a6dcb5;
+  /* The tick of a selected photo: dark enough for white in both themes. */
+  --selected: #2b6fd6;
   /* Series: one blue frame around a whole series, and a hue per sub-series
      (pose) inside it. Blue is used for nothing else on tiles. */
   --series: #2b6fd6;
@@ -101,6 +103,18 @@ body {
   margin: 0;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  /* An app, not a page: its text is not for selecting. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Except what one types. WebKit does not even let one type where nothing can
+   be selected. */
+input,
+textarea,
+[contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 ::selection {

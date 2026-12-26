@@ -64,7 +64,7 @@ Each tile shows the whole photo
   shows the camera's JPEG, or the RAW if
   :ref:`pair_view <reference-settings-pair-view>` says so. A RAW that
   cannot be rendered falls back to its JPEG.
-- a green check mark for picks and a red cross for rejects (rejected
+- a green flag for picks and a red cross for rejects (rejected
   photos are dimmed and greyed),
 - its star rating,
 - a gold border and a **★ Best** label on the best photo of a series
@@ -170,7 +170,8 @@ Selecting photos
      - Adds or removes that photo; Shift+Ctrl/⌘+click adds a range.
    * - The round checkbox on a tile (shown on hover, and on every tile
        while several are selected)
-     - Adds or removes that photo, without a modifier key.
+     - Adds or removes that photo, without a modifier key. Selected
+       photos have a blue tick and a blue border; green is for picks.
    * - Ctrl+A (⌘+A on macOS)
      - Every photo in view: all that match the filters, also those further
        down that are not loaded yet.
@@ -245,7 +246,7 @@ timeline.
 
 For a photo in a :doc:`series </features/series>`, a **ribbon** along the
 bottom shows every photo of the series in capture order, with the shown one
-outlined, the best marked *Best*, picks ticked and rejects dimmed, and
+outlined, the best marked *Best*, picks flagged and rejects dimmed, and
 "3 of 7" saying where you are. Click a frame to open that photo, also one
 inside a stack: the series stays stacked, and the arrow keys go on to the next
 stack. Frames of photos hidden by a filter are greyed out and cannot be opened
@@ -303,7 +304,7 @@ Auto-pick
 ~~~~~~~~~
 
 Once photos are analyzed, the app marks the ones it thinks are keepers as
-**Auto-picked** (an *Auto* badge with a check mark and a thin light-green ring
+**Auto-picked** (an *Auto* badge with a flag and a thin light-green ring
 on the tile, *Auto-picked* in the loupe; picks get a thicker, solid green
 ring). A photo is auto-picked when all of these hold:
 

@@ -51,7 +51,7 @@
     aria-pressed={photo.flag === "pick"}
     title={t("loupe.pickTitle")}
     onclick={(e) => act(e, () => onflag?.("pick"))}
-    data-testid="loupe-pick"><Icon name="check" /> {t("loupe.pick")}</button
+    data-testid="loupe-pick"><Icon name="flag" /> {t("loupe.pick")}</button
   >
   <button
     class="reject"

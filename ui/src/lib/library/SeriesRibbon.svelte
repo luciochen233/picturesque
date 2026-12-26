@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import Icon from "../components/Icon.svelte";
   import { imageUrl, type PhotoSummary } from "../api";
 
   interface Props {
@@ -56,9 +57,8 @@
             class="badge"
             data-testid="series-ribbon-best">{t("ribbon.best")}</span
           >{/if}
-        {#if p.flag === "pick"}<span
-            class="mark pick"
-            aria-label={t("ribbon.pick")}>✓</span
+        {#if p.flag === "pick"}<span class="mark pick"
+            ><Icon name="flag" label={t("ribbon.pick")} /></span
           >{/if}
       </button>
     {/each}
@@ -144,8 +144,11 @@
     position: absolute;
     right: 3px;
     bottom: 2px;
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: #8ee3ad;
+    display: grid;
+    padding: 2px;
+    border-radius: 3px;
+    background: var(--accent);
+    color: #fff;
+    --icon-size: 0.7rem;
   }
 </style>

@@ -18,6 +18,7 @@
   import documentDuplicate from "heroicons/20/solid/document-duplicate.svg?raw";
   import ellipsisHorizontal from "heroicons/20/solid/ellipsis-horizontal.svg?raw";
   import exclamationTriangle from "heroicons/20/solid/exclamation-triangle.svg?raw";
+  import flag from "heroicons/20/solid/flag.svg?raw";
   import folder from "heroicons/20/solid/folder.svg?raw";
   import folderOpen from "heroicons/20/solid/folder-open.svg?raw";
   import folderPlus from "heroicons/20/solid/folder-plus.svg?raw";
@@ -65,6 +66,7 @@
     "document-duplicate": documentDuplicate,
     "ellipsis-horizontal": ellipsisHorizontal,
     "exclamation-triangle": exclamationTriangle,
+    flag: flag,
     folder: folder,
     "folder-open": folderOpen,
     "folder-plus": folderPlus,

@@ -328,9 +328,9 @@
     opacity: 1;
   }
 
+  /* Blue like the border of a selected photo: green is for picks. */
   .check[aria-checked="true"] {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--selected);
     color: #fff;
   }
 

@@ -99,7 +99,7 @@
                 ><Icon name="star" label={t("compare.best")} /></span
               >{/if}
             {#if photo?.flag === "pick"}<span class="mark flag picked"
-                ><Icon name="check" label={t("compare.pick")} /></span
+                ><Icon name="flag" label={t("compare.pick")} /></span
               >{:else if photo?.flag === "reject"}<span
                 class="mark flag refused"
                 ><Icon name="x-mark" label={t("compare.rejected")} /></span

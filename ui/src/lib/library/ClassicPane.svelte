@@ -166,7 +166,7 @@
           >{t("compare.pair", { image: viewLabel(photo, "image") })}</span
         >{/if}
       {#if photo.flag === "pick"}<span class="badge pick"
-          ><Icon name="check" /> {t("compare.pick")}</span
+          ><Icon name="flag" /> {t("compare.pick")}</span
         >{/if}
       {#if photo.flag === "reject"}<span class="badge reject"
           ><Icon name="x-mark" /> {t("compare.rejected")}</span

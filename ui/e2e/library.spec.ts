@@ -94,6 +94,22 @@ test("selects photos with click, shift-click and ctrl-click", async ({
   await expect(page.getByTestId("compare-pane")).toHaveCount(2);
 });
 
+test("text can be selected only where one types", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("[data-photo-id]").first()).toBeVisible();
+  const chosen = () => page.evaluate(() => getSelection()?.toString().trim());
+  await page.getByTestId("library-count").dblclick();
+  expect(await chosen()).toBe("");
+  const search = page.getByTestId("search");
+  await search.fill("beach");
+  await search.dblclick();
+  expect(
+    await search.evaluate((el: HTMLInputElement) =>
+      el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+    ),
+  ).toBe("beach");
+});
+
 test("selects every photo with Ctrl+A right after the app opens", async ({
   page,
   request,
