@@ -68,7 +68,9 @@ distribution it was built on.
        rpaths it added twice, which macOS 15.4 and later refuse to load
        (the 0.1.2 dmg stopped at launch with *duplicate LC_RPATH*). The
        release workflow starts the app from the dmg. Verified on a
-       MacBook Pro (M1) with macOS 15.6 (:issue:`52`).
+       MacBook Pro (M1) with macOS 15.6 (:issue:`52`). The ``.app`` that
+       ``npx tauri build --bundles app`` leaves before that step also
+       starts, but only where Homebrew's libraries are installed.
    * - ``.msi``, setup ``.exe``
      - Windows 10 or later, 64-bit
      - Self-contained: the libvips, LibRaw and libheif DLLs from
@@ -91,9 +93,14 @@ installed as ``/usr/lib/picturesque/critic`` (deb, rpm, AppImage),
 ``Contents/MacOS/critic`` (dmg) or ``critic`` next to the executable
 (Windows; added by :repo:`src-tauri/tauri.critic.windows.conf.json` when
 the installers are built, because Tauri checks resources whenever the app
-compiles). The helper finds its libraries beside it, so the folder is
-self-contained. On Windows it runs on the CPU only for now. The release
-workflow checks that the deb contains it.
+compiles). On macOS :repo:`src-tauri/tauri.macos.conf.json` adds it,
+together with ONNX Runtime's ``libwebgpu_dawn.dylib`` in
+``Contents/Frameworks``, where the executable's rpath
+(:repo:`src-tauri/build.rs`) finds it; Tauri reads that list only when it
+makes the bundle, and stops if ``critic-libs.sh`` has not run. The helper
+finds its libraries beside it, so the folder is self-contained. On Windows
+it runs on the CPU only for now. The release workflow checks that the deb
+contains it.
 
 Linux
 -----

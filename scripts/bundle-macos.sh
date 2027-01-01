@@ -4,8 +4,7 @@
 # into the bundle, signs it ad hoc and packs it into
 # "target/release/bundle/dmg/<name>_<version>_<arch>.dmg".
 #
-# Needs: brew install vips libraw libheif dylibbundler, and
-# scripts/critic-libs.sh release run first.
+# Needs: brew install vips libraw libheif dylibbundler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,10 +29,8 @@ dylibbundler -od -b \
 # load (#52).
 scripts/dedupe-rpaths.sh "$app/Contents/MacOS/picturesque-desktop" \
   "$app"/Contents/Frameworks/*.dylib
-# The built-in critic's helper with llama.cpp (scripts/critic-libs.sh),
-# self-contained: it finds its libraries beside it.
-rm -rf "$app/Contents/MacOS/critic"
-cp -R target/release/critic "$app/Contents/MacOS/critic"
+# The built-in critic's helper is in the bundle already
+# (src-tauri/tauri.macos.conf.json) and finds its libraries beside it.
 codesign --force --deep --sign - "$app"
 mkdir -p "$out"
 hdiutil create -volname "$name" -srcfolder "$app" -ov -format UDZO \

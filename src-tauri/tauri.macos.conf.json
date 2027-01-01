@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "macOS": {
+      "files": {
+        "Frameworks/libwebgpu_dawn.dylib": "../target/release/libwebgpu_dawn.dylib",
+        "MacOS/critic": "../target/release/critic"
+      }
+    }
+  }
+}
